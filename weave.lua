@@ -1,4 +1,4 @@
--- weave.lua | Roblox client | Luau
+-- weave.lua | Roblox client | Luau | continuous recorder v2
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local Run = game:GetService("RunService")
@@ -77,10 +77,10 @@ label("Radius (studs) / cooldown (seconds)", 14, 218, 332, 20)
 local radius = field("8 / 0.70", 239)
 radius.Text = "8 / 0.70"
 local enable = button("Enable weave", 14, 279, 160)
-local record = button("Record 30s", 184, 279, 162)
+local record = button("Mark event", 184, 279, 162)
 local copy = button("Copy trace", 14, 317, 160)
 local hide = button("Hide", 184, 317, 162)
-local status = label("Record manual dodges and attacks first.", 14, 354, 332, 52)
+local status = label("Recording continuously · last 15 seconds.", 14, 354, 332, 52)
 status.TextWrapped = true
 status.TextYAlignment = Enum.TextYAlignment.Top
 local reopen = make("TextButton", gui, {
@@ -94,8 +94,12 @@ local function on(sig, fn)
     table.insert(bonds, c)
     return c
 end
-local enabled, recording, alive = false, false, true
-local trace, started, sampleClock, stopped = {}, 0, 0, 0
+local enabled, alive = false, true
+local sessionStart = os.clock()
+local CAPACITY, WINDOW = 6000, 15
+local buffer, writeIndex, count = {}, 0, 0
+local sampleClock = 0
+local incidents, pendingCapture, lastCapture = {}, false, -math.huge
 local actors, nextActor = {}, 0
 local function actorId(p)
     if p == me then return "self" end
@@ -106,8 +110,39 @@ local function vec(v)
     return {math.round(v.X * 100) / 100, math.round(v.Y * 100) / 100, math.round(v.Z * 100) / 100}
 end
 local function log(kind, data)
-    if not recording or #trace >= 2000 then return end
-    table.insert(trace, {t = math.round((os.clock() - started) * 1000) / 1000, kind = kind, data = data})
+    if not alive then return end
+    writeIndex = writeIndex % CAPACITY + 1
+    buffer[writeIndex] = {t = os.clock() - sessionStart, kind = kind, data = data}
+    count = math.min(count + 1, CAPACITY)
+end
+local function collect(seconds)
+    local now = os.clock() - sessionStart
+    local result = {}
+    for i = 1, count do
+        local index = (writeIndex - count + i - 1) % CAPACITY + 1
+        local e = buffer[index]
+        if e and e.t >= now - seconds and e.t <= now then
+            table.insert(result, {t = math.round((e.t - now + seconds) * 1000) / 1000,
+                kind = e.kind, data = e.data})
+        end
+    end
+    return {version = 2, window = seconds, events = result}
+end
+local function capture(reason)
+    log("marker", {reason = reason})
+    if pendingCapture or os.clock() - lastCapture < 0.8 then return end
+    pendingCapture = true
+    lastCapture = os.clock()
+    status.Text = "Capturing incident · 3s before / 2s after."
+    task.delay(2, function()
+        if not alive then return end
+        local snapshot = collect(5)
+        snapshot.reason = reason
+        table.insert(incidents, snapshot)
+        if #incidents > 4 then table.remove(incidents, 1) end
+        pendingCapture = false
+        status.Text = "Incident saved locally. Copy trace to export."
+    end)
 end
 local function characterInfo(p)
     local c = p.Character
@@ -178,11 +213,41 @@ local function configure()
     return true
 end
 local direction = 0
-local function dodge()
+local function chooseDirection(mine, attacker)
+    local right = mine.CFrame.RightVector
+    local back = -mine.CFrame.LookVector
+    local vectors = {-right, right, back}
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {me.Character}
+    local best, bestScore
+    for step = 1, 3 do
+        local i = (direction + step - 1) % 3 + 1
+        local v = vectors[i]
+        local flat = Vector3.new(v.X, 0, v.Z)
+        if flat.Magnitude > 0.01 then
+            flat = flat.Unit
+            local obstruction = workspace:Raycast(mine.Position, flat * 5, params)
+            if not obstruction then
+                local delta = mine.Position - attacker.Position
+                local away = Vector3.new(delta.X, 0, delta.Z)
+                local score = away.Magnitude > 0.01 and flat:Dot(away.Unit) or 0
+                if not bestScore or score > bestScore + 0.001 then best, bestScore = i, score end
+            end
+        end
+    end
+    return best
+end
+local function dodge(attacker)
     if not enabled or #held > 0 or UIS:GetFocusedTextBox() or os.clock() - lastDodge < cooldown then return end
-    local h = characterInfo(me)
-    if not h or h.Health <= 0 or h.Sit then return end
-    direction = direction % 3 + 1
+    local h, mine = characterInfo(me)
+    if not h or not mine or h.Health <= 0 or h.Sit or not attacker.Parent then return end
+    local choice = chooseDirection(mine, attacker)
+    if not choice then
+        log("dodgeSkipped", {reason = "blocked directions"})
+        return
+    end
+    direction = choice
     local chord = chords[direction]
     if not chord then return end
     lastDodge = os.clock()
@@ -199,6 +264,7 @@ local function dodge()
         status.Text = "Input API unavailable: " .. tostring(err):sub(1, 90)
         return
     end
+    log("dodgeAttempt", {direction = ({"left", "right", "back"})[direction]})
     status.Text = "Dodge attempted · " .. ({"left", "right", "back"})[direction]
     task.delay(0.09, release)
 end
@@ -211,18 +277,36 @@ local function watchCharacter(p, c)
         local animator = h:WaitForChild("Animator", 10)
         if not animator or not alive or p.Character ~= c then return end
         if watched[p] then watched[p]:Disconnect() end
+        if p == me then
+            local lastHealth = h.Health
+            local healthConn = h.HealthChanged:Connect(function(value)
+                local delta = value - lastHealth
+                if delta < -0.1 then
+                    log("damage", {before = lastHealth, after = value, amount = -delta})
+                    capture("damage")
+                end
+                lastHealth = value
+            end)
+            table.insert(bonds, healthConn)
+        end
         local conn = animator.AnimationPlayed:Connect(function(track)
             local id = animId(track.Animation and track.Animation.AnimationId)
             local _, root = characterInfo(p)
-            log("animation", {actor = actorId(p), id = id or "", speed = track.Speed,
-                length = track.Length, position = root and vec(root.Position) or nil})
+            local _, mine = characterInfo(me)
+            if p == me or (root and mine and (root.Position - mine.Position).Magnitude <= 24) then
+                log("animation", {actor = actorId(p), id = id or "", speed = track.Speed,
+                    length = track.Length, position = root and vec(root.Position) or nil,
+                    look = root and vec(root.CFrame.LookVector) or nil,
+                    distance = root and mine and math.round((root.Position - mine.Position).Magnitude * 100) / 100 or nil})
+            end
             if not enabled or p == me or not id or not threatIds[id] then return end
             local _, mine = characterInfo(me)
             if not mine or not root then return end
             local delta = mine.Position - root.Position
             if delta.Magnitude > distance or delta.Magnitude < 0.01 then return end
             if root.CFrame.LookVector:Dot(delta.Unit) < 0 then return end
-            dodge()
+            log("threat", {actor = actorId(p), id = id, distance = delta.Magnitude})
+            dodge(root)
         end)
         watched[p] = conn
         table.insert(bonds, conn)
@@ -257,29 +341,40 @@ on(UIS.InputEnded, function(input, processed)
     end
 end)
 on(Run.Heartbeat, function(dt)
-    if not recording then return end
-    if os.clock() - started >= 30 or #trace >= 2000 then
-        recording = false
-        stopped = os.clock()
-        record.Text = "Record 30s"
-        status.Text = "Trace ready. Press Copy trace."
-        return
-    end
     sampleClock = sampleClock + dt
-    if sampleClock < 0.1 then return end
+    if sampleClock < 0.05 then return end
     sampleClock = 0
-    local _, mine = characterInfo(me)
+    local h, mine = characterInfo(me)
+    if not h or not mine then return end
+    log("sample", {actor = "self", pos = vec(mine.Position), look = vec(mine.CFrame.LookVector),
+        velocity = vec(mine.AssemblyLinearVelocity), move = vec(h.MoveDirection),
+        state = h:GetState().Name, health = h.Health})
+    local nearby = {}
     for _, p in ipairs(Players:GetPlayers()) do
-        local h, root = characterInfo(p)
-        if h and root and (p == me or (mine and (root.Position - mine.Position).Magnitude <= 40)) then
-            log("sample", {actor = actorId(p), pos = vec(root.Position), look = vec(root.CFrame.LookVector),
-                velocity = vec(root.AssemblyLinearVelocity), move = vec(h.MoveDirection), state = h:GetState().Name, health = h.Health})
+        if p ~= me then
+            local otherH, root = characterInfo(p)
+            if otherH and root then
+                local delta = root.Position - mine.Position
+                local d = delta.Magnitude
+                if d <= 24 then table.insert(nearby, {p = p, h = otherH, root = root, d = d}) end
+            end
         end
+    end
+    table.sort(nearby, function(a, b) return a.d < b.d end)
+    for i = 1, math.min(6, #nearby) do
+        local n = nearby[i]
+        local delta = mine.Position - n.root.Position
+        local facing = delta.Magnitude > 0.01 and n.root.CFrame.LookVector:Dot(delta.Unit) or 0
+        local relative = n.root.AssemblyLinearVelocity - mine.AssemblyLinearVelocity
+        local closing = delta.Magnitude > 0.01 and relative:Dot(delta.Unit) or 0
+        log("nearby", {actor = actorId(n.p), pos = vec(n.root.Position),
+            look = vec(n.root.CFrame.LookVector), velocity = vec(n.root.AssemblyLinearVelocity),
+            distance = math.round(n.d * 100) / 100, facing = math.round(facing * 100) / 100,
+            closing = math.round(closing * 100) / 100, state = n.h:GetState().Name})
     end
 end)
 on(enable.Activated, function()
     if enabled then stopWeave() status.Text = "Weave disabled." return end
-    if recording then status.Text = "Stop recording first." return end
     local ok, message = configure()
     if not ok then status.Text = message return end
     enabled = true
@@ -287,23 +382,13 @@ on(enable.Activated, function()
     status.Text = "Listening for configured animations."
 end)
 on(record.Activated, function()
-    if recording then
-        recording = false
-        stopped = os.clock()
-        record.Text = "Record 30s"
-        status.Text = "Trace ready. Press Copy trace."
-        return
-    end
-    stopWeave()
-    trace, actors, nextActor = {}, {}, 0
-    started, sampleClock, recording, stopped = os.clock(), 0, true, 0
-    record.Text = "Stop recording"
-    status.Text = "Recording. Perform each dodge, then observe attacks."
+    capture("manual")
 end)
 on(copy.Activated, function()
-    if recording then status.Text = "Stop recording first." return end
-    if #trace == 0 then status.Text = "No trace yet." return end
-    local data = Http:JSONEncode({version = 1, duration = math.round(((stopped > 0 and stopped or os.clock()) - started) * 1000) / 1000, events = trace})
+    if pendingCapture then status.Text = "Wait for the incident capture." return end
+    local snapshot = incidents[#incidents] or collect(10)
+    if #snapshot.events == 0 then status.Text = "No events recorded yet." return end
+    local data = Http:JSONEncode(snapshot)
     if type(setclipboard) == "function" and pcall(setclipboard, data) then
         status.Text = "Trace copied."
         return
@@ -335,7 +420,7 @@ end
 on(workspace:GetPropertyChangedSignal("CurrentCamera"), watchCamera)
 watchCamera()
 on(gui.Destroying, function()
-    alive, recording = false, false
+    alive = false
     stopWeave()
     if cameraBond then cameraBond:Disconnect() end
     for _, c in ipairs(bonds) do c:Disconnect() end
