@@ -1,33 +1,29 @@
 -- hazel.lua | Roblox client | Luau
--- Hazel — soft glass interface, key-gated.
+-- Hazel — a star map around a collapsing core, and the console behind it.
 
 -- ======================================================================
 -- configuration
 -- ======================================================================
 local CONFIG = {
-    brand      = "Hazel",
-    game       = "Fight in a Town",
-    headline   = "Fight and do parkour",
-    blurb      = "Combat, auto-weave, traversal and overlays for Fight in a Town.",
+    brand    = "Hazel",
+    game     = "Fight in a Town",
+    headline = "Fight and do parkour",
+    blurb    = "Combat, auto-weave, traversal and overlays. Built for Fight in a Town, tuned for rooftops.",
 
-    -- Optional: a Roblox asset id for the hero image. Leave blank to use the
-    -- picture embedded at the bottom of this file.
+    -- Optional rbxassetid:// for the game still. Blank uses the picture
+    -- embedded at the bottom of this file.
     heroAssetId = "",
 
     -- Key system -------------------------------------------------------
-    -- Where players go to collect a key. Leave blank and the "Get a key"
-    -- button hands over today's key directly, which is handy while testing.
     getKeyUrl   = "",
-    -- Optional HTTPS endpoint. Hazel appends ?key=... and accepts the key
-    -- when the body contains "valid" or "true".
     keyEndpoint = "",
-    -- Keys that always work, for you.
     masterKeys  = {"HAZEL-OWNER-ACCESS"},
-    -- Changes the daily key sequence. Keep it private.
     keySalt     = 48271,
-    -- Remembers a good key between sessions where the executor allows it.
     rememberKey = true,
     keyFile     = "hazel/key.txt",
+
+    loaderText  = 'loadstring(game:HttpGet("https://hazel.gg/loader"))()',
+    discordUrl  = "https://discord.gg/hazel",
 }
 
 local Players = game:GetService("Players")
@@ -38,23 +34,24 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
 -- ======================================================================
--- palette, drawn from the rooftop photograph
+-- palette — black, greys, and the heat off the disc
 -- ======================================================================
 local T = {
-    ink       = Color3.fromRGB(13, 15, 26),
-    deep      = Color3.fromRGB(21, 25, 42),
-    slate     = Color3.fromRGB(33, 38, 60),
-    raised    = Color3.fromRGB(46, 53, 80),
-    hair      = Color3.fromRGB(86, 96, 134),
-    mist      = Color3.fromRGB(150, 162, 199),
-    pale      = Color3.fromRGB(212, 221, 241),
-    white     = Color3.fromRGB(249, 250, 255),
-    peri      = Color3.fromRGB(140, 157, 212),
-    sky       = Color3.fromRGB(178, 196, 228),
-    hazel     = Color3.fromRGB(228, 173, 113),
-    hazelDeep = Color3.fromRGB(190, 126, 62),
-    mint      = Color3.fromRGB(124, 214, 168),
-    rose      = Color3.fromRGB(234, 124, 136),
+    void   = Color3.fromRGB(0, 0, 0),
+    pit    = Color3.fromRGB(6, 6, 7),
+    panel  = Color3.fromRGB(11, 11, 13),
+    raised = Color3.fromRGB(22, 22, 25),
+    hair   = Color3.fromRGB(40, 40, 44),
+    edge   = Color3.fromRGB(64, 64, 70),
+    faint  = Color3.fromRGB(92, 92, 99),
+    dim    = Color3.fromRGB(140, 140, 148),
+    text   = Color3.fromRGB(236, 236, 239),
+    bright = Color3.fromRGB(255, 255, 255),
+    ember  = Color3.fromRGB(255, 174, 99),
+    emberD = Color3.fromRGB(196, 110, 36),
+    hot    = Color3.fromRGB(255, 238, 212),
+    good   = Color3.fromRGB(122, 216, 164),
+    bad    = Color3.fromRGB(226, 112, 112),
 }
 
 -- ======================================================================
@@ -70,32 +67,32 @@ local function face(family, weight)
 end
 
 local F = {
-    display     = face("Merriweather", Enum.FontWeight.Bold),
-    displaySoft = face("Merriweather", Enum.FontWeight.Regular),
-    bold        = face("Montserrat", Enum.FontWeight.Bold),
-    semi        = face("Montserrat", Enum.FontWeight.SemiBold),
-    body        = face("Montserrat", Enum.FontWeight.Medium),
-    light       = face("Montserrat", Enum.FontWeight.Regular),
+    ui     = face("BuilderSans", Enum.FontWeight.Medium),
+    semi   = face("BuilderSans", Enum.FontWeight.SemiBold),
+    bold   = face("BuilderSans", Enum.FontWeight.Bold),
+    mono   = face("RobotoMono", Enum.FontWeight.Regular),
+    monoMid= face("RobotoMono", Enum.FontWeight.Medium),
 }
 local FALLBACK = {
-    display     = Enum.Font.GothamBold,
-    displaySoft = Enum.Font.Gotham,
-    bold        = Enum.Font.GothamBold,
-    semi        = Enum.Font.GothamMedium,
-    body        = Enum.Font.GothamMedium,
-    light       = Enum.Font.Gotham,
+    ui = Enum.Font.Gotham, semi = Enum.Font.GothamMedium, bold = Enum.Font.GothamBold,
+    mono = Enum.Font.Code, monoMid = Enum.Font.Code,
 }
 local function applyFont(object, key)
     local chosen = F[key]
-    if chosen then
-        object.FontFace = chosen
-    else
-        object.Font = FALLBACK[key] or Enum.Font.Gotham
+    if chosen then object.FontFace = chosen else object.Font = FALLBACK[key] or Enum.Font.Gotham end
+end
+
+-- tracked-out capitals, the way an instrument panel labels things
+local function spaced(value)
+    local out = {}
+    for _, code in utf8.codes(value) do
+        out[#out + 1] = utf8.char(code)
     end
+    return table.concat(out, " ")
 end
 
 -- ======================================================================
--- shared helpers
+-- helpers
 -- ======================================================================
 local function make(class, parent, props)
     local object = Instance.new(class)
@@ -104,31 +101,30 @@ local function make(class, parent, props)
     return object
 end
 local function round(object, radius)
-    return make("UICorner", object, {CornerRadius = UDim.new(0, radius or 12)})
+    return make("UICorner", object, {CornerRadius = UDim.new(0, radius or 5)})
 end
 local function ring(object, colour, transparency, thickness)
     return make("UIStroke", object, {
-        Color = colour or T.hair, Transparency = transparency or 0.6,
+        Color = colour or T.hair, Transparency = transparency or 0,
         Thickness = thickness or 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
     })
 end
 local function pane(parent, x, y, w, h, colour, transparency)
     return make("Frame", parent, {
         Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h),
-        BackgroundColor3 = colour or T.slate,
-        BackgroundTransparency = transparency or 0,
-        BorderSizePixel = 0,
+        BackgroundColor3 = colour or T.panel,
+        BackgroundTransparency = transparency or 0, BorderSizePixel = 0,
     })
 end
 local function write(parent, value, x, y, w, h, size, colour, fontKey, align)
     local object = make("TextLabel", parent, {
         Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h),
-        BackgroundTransparency = 1, Text = value, TextSize = size or 13,
-        TextColor3 = colour or T.pale,
+        BackgroundTransparency = 1, Text = value, TextSize = size or 12,
+        TextColor3 = colour or T.text,
         TextXAlignment = align or Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Center,
     })
-    applyFont(object, fontKey or "body")
+    applyFont(object, fontKey or "ui")
     return object
 end
 local function press(parent, x, y, w, h)
@@ -138,13 +134,63 @@ local function press(parent, x, y, w, h)
         AutoButtonColor = false,
     })
 end
+local function dot(parent, x, y, size, colour, transparency, z)
+    local d = make("Frame", parent, {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(x, y),
+        Size = UDim2.fromOffset(size, size), BackgroundColor3 = colour,
+        BackgroundTransparency = transparency, BorderSizePixel = 0, ZIndex = z or 1,
+    })
+    -- at one or two pixels a rounded corner changes nothing but costs an instance
+    if size > 2 then make("UICorner", d, {CornerRadius = UDim.new(1, 0)}) end
+    return d
+end
+-- a bar from a to b, used for constellation threads and ring arcs
+local function segment(parent, ax, ay, bx, by, thickness, colour, transparency, z)
+    local dx, dy = bx - ax, by - ay
+    local length = math.sqrt(dx * dx + dy * dy)
+    return make("Frame", parent, {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromOffset((ax + bx) / 2, (ay + by) / 2),
+        Size = UDim2.fromOffset(math.max(1, length), thickness),
+        Rotation = math.deg(math.atan2(dy, dx)),
+        BackgroundColor3 = colour, BackgroundTransparency = transparency,
+        BorderSizePixel = 0, ZIndex = z or 1,
+    })
+end
+
+-- Roblox has no radial gradient. Stacking many nearly clear discs gives a
+-- falloff with no visible edge, which is how the glows here are built.
+local function softGlow(parent, x, y, size, colour, strength, steps, z)
+    steps = steps or 10
+    local per = 1 - (1 - strength) ^ (1 / steps)
+    local glow = {layers = {}, per = per}
+    for i = 1, steps do
+        glow.layers[i] = dot(parent, x, y, size * i / steps, colour, 1 - per, z)
+    end
+    return glow
+end
 
 local EASE = Enum.EasingStyle.Quint
 local function glide(object, duration, props, style, direction)
-    local info = TweenInfo.new(duration, style or EASE, direction or Enum.EasingDirection.Out)
-    local t = TweenService:Create(object, info, props)
+    local t = TweenService:Create(object,
+        TweenInfo.new(duration, style or EASE, direction or Enum.EasingDirection.Out), props)
     t:Play()
     return t
+end
+
+-- level 0 = gone, 1 = full strength
+local function glowTo(glow, level, duration)
+    local alpha = 1 - glow.per * level
+    for _, layer in ipairs(glow.layers) do
+        if duration and duration > 0 then
+            glide(layer, duration, {BackgroundTransparency = alpha})
+        else
+            layer.BackgroundTransparency = alpha
+        end
+    end
+end
+local function glowTint(glow, colour)
+    for _, layer in ipairs(glow.layers) do layer.BackgroundColor3 = colour end
 end
 
 -- ======================================================================
@@ -184,10 +230,13 @@ local function decode64(data)
     return table.concat(out)
 end
 
-local heroAsset = nil
+local heroAsset, heroResolved = nil, false
 local function resolveHero()
+    if heroResolved then return heroAsset end
+    heroResolved = true
     if CONFIG.heroAssetId and CONFIG.heroAssetId ~= "" then
-        return CONFIG.heroAssetId
+        heroAsset = CONFIG.heroAssetId
+        return heroAsset
     end
     local custom = (type(getcustomasset) == "function" and getcustomasset)
         or (type(getsynasset) == "function" and getsynasset)
@@ -202,98 +251,79 @@ local function resolveHero()
         end
         return custom(path)
     end)
-    if ok and type(result) == "string" and result ~= "" then return result end
-    return nil
+    if ok and type(result) == "string" and result ~= "" then heroAsset = result end
+    return heroAsset
 end
 
--- Painted stand-in: layered rooftops under haze, used when the executor
--- cannot serve a local file.
-local function paintHero(parent, width, height)
-    local sky = pane(parent, 0, 0, width, height, T.sky)
-    sky.ZIndex = (parent.ZIndex or 1) + 1
+-- painted stand-in for executors that cannot serve a local file
+local function paintHero(parent, width, height, z)
+    z = z or 1
+    local sky = pane(parent, 0, 0, width, height, Color3.fromRGB(178, 190, 216))
+    sky.ZIndex = z
     make("UIGradient", sky, {
         Rotation = 90,
         Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.fromRGB(196, 208, 232)),
-            ColorSequenceKeypoint.new(0.45, Color3.fromRGB(168, 180, 214)),
-            ColorSequenceKeypoint.new(1, Color3.fromRGB(129, 140, 180)),
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(198, 210, 232)),
+            ColorSequenceKeypoint.new(0.5, Color3.fromRGB(166, 178, 210)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(126, 138, 178)),
         }),
     })
     local rng = Random.new(8812)
     for layer = 1, 4 do
         local depth = layer / 4
         local tint = Color3.fromRGB(
-            math.floor(120 + 46 * (1 - depth)),
-            math.floor(130 + 46 * (1 - depth)),
-            math.floor(168 + 44 * (1 - depth)))
-        local floor = math.floor(height * (0.42 + 0.17 * layer))
+            math.floor(118 + 48 * (1 - depth)),
+            math.floor(128 + 48 * (1 - depth)),
+            math.floor(166 + 46 * (1 - depth)))
+        local floorY = math.floor(height * (0.40 + 0.16 * layer))
         local x = -20
         while x < width + 20 do
-            local w = rng:NextInteger(38, 96)
-            local h = rng:NextInteger(26, 80) + layer * 10
-            local block = pane(parent, x, floor - h, w, h, tint)
-            block.ZIndex = (parent.ZIndex or 1) + 1 + layer
-            x = x + w + rng:NextInteger(4, 16)
+            local w = rng:NextInteger(34, 92)
+            local h = rng:NextInteger(24, 76) + layer * 9
+            local block = pane(parent, x, floorY - h, w, h, tint)
+            block.ZIndex = z + layer
+            x = x + w + rng:NextInteger(4, 15)
         end
     end
-    local ledge = pane(parent, math.floor(width * 0.62), math.floor(height * 0.34),
-        math.floor(width * 0.42), height, Color3.fromRGB(198, 208, 228))
-    ledge.ZIndex = (parent.ZIndex or 1) + 7
-    local cap = pane(parent, math.floor(width * 0.60), math.floor(height * 0.31),
-        math.floor(width * 0.44), 14, Color3.fromRGB(216, 224, 240))
-    cap.ZIndex = (parent.ZIndex or 1) + 8
-    round(cap, 6)
-    -- a climber hanging from the ledge
-    local figure = math.floor(width * 0.57)
-    local top = math.floor(height * 0.30)
+    pane(parent, math.floor(width * 0.62), math.floor(height * 0.32),
+        math.floor(width * 0.42), height, Color3.fromRGB(196, 206, 226)).ZIndex = z + 6
+    pane(parent, math.floor(width * 0.60), math.floor(height * 0.29),
+        math.floor(width * 0.44), 12, Color3.fromRGB(216, 224, 240)).ZIndex = z + 7
+    local fx, fy = math.floor(width * 0.57), math.floor(height * 0.28)
     local function limb(dx, dy, w, h, colour, rot)
-        local part = pane(parent, figure + dx, top + dy, w, h, colour)
+        local part = pane(parent, fx + dx, fy + dy, w, h, colour)
         part.Rotation = rot or 0
-        part.ZIndex = (parent.ZIndex or 1) + 9
+        part.ZIndex = z + 8
         round(part, 3)
-        return part
     end
     limb(14, 2, 26, 18, Color3.fromRGB(238, 240, 246), -18)
     limb(-4, 10, 18, 16, Color3.fromRGB(236, 238, 244), -8)
     limb(6, 22, 30, 42, Color3.fromRGB(96, 102, 118), -6)
     limb(-10, 34, 18, 30, Color3.fromRGB(242, 244, 250), -14)
     limb(10, 62, 26, 44, Color3.fromRGB(24, 26, 34), -4)
-    local haze = pane(parent, 0, 0, width, height, Color3.fromRGB(186, 196, 222), 0.35)
-    haze.ZIndex = (parent.ZIndex or 1) + 10
-    make("UIGradient", haze, {
-        Rotation = 90,
-        Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.3),
-            NumberSequenceKeypoint.new(0.6, 0.72),
-            NumberSequenceKeypoint.new(1, 0.95),
-        }),
-    })
-    local caption = write(parent, "FIGHT AND DO PARKOUR!", 22, height - 52, width - 44, 34,
-        26, T.white, "bold")
-    caption.ZIndex = (parent.ZIndex or 1) + 11
-    return sky
+    local caption = write(parent, "FIGHT AND DO PARKOUR!", 18, height - 44, width - 36, 30,
+        21, T.bright, "bold")
+    caption.ZIndex = z + 9
 end
 
--- Fills a clipped container with the hero picture and returns the moving
--- layer, so callers can drift it.
-local function mountHero(container, width, height)
-    heroAsset = heroAsset or resolveHero()
+-- fills a clipped container with the still; returns the layer and its scale
+local function mountHero(container, width, height, z)
+    z = z or ((container.ZIndex or 1) + 1)
     local layer = make("Frame", container, {
-        Position = UDim2.fromOffset(0, 0), Size = UDim2.fromOffset(width, height),
-        BackgroundTransparency = 1, BorderSizePixel = 0,
-        ZIndex = (container.ZIndex or 1) + 1,
+        Size = UDim2.fromOffset(width, height), BackgroundTransparency = 1,
+        BorderSizePixel = 0, ZIndex = z,
     })
-    local drift = make("UIScale", layer, {Scale = 1})
-    if heroAsset then
+    local scale = make("UIScale", layer, {Scale = 1})
+    local asset = resolveHero()
+    if asset then
         make("ImageLabel", layer, {
             Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
-            Image = heroAsset, ScaleType = Enum.ScaleType.Crop,
-            ZIndex = layer.ZIndex + 1,
+            Image = asset, ScaleType = Enum.ScaleType.Crop, ZIndex = z + 1,
         })
     else
-        paintHero(layer, width, height)
+        paintHero(layer, width, height, z + 1)
     end
-    return layer, drift
+    return layer, scale
 end
 
 -- ======================================================================
@@ -318,21 +348,16 @@ local function keyForDay(offset)
 end
 
 local Key = {}
-function Key.today()
-    return keyForDay(0)
-end
-function Key.normalise(value)
-    return string.upper((string.gsub(value or "", "%s", "")))
-end
+function Key.today() return keyForDay(0) end
+function Key.normalise(value) return string.upper((string.gsub(value or "", "%s", ""))) end
 function Key.check(value)
     local candidate = Key.normalise(value)
-    if candidate == "" then return false, "Enter a key first." end
+    if candidate == "" then return false, "no key entered" end
     for _, master in ipairs(CONFIG.masterKeys) do
-        if candidate == Key.normalise(master) then return true, "Owner key accepted." end
+        if candidate == Key.normalise(master) then return true, "owner key accepted" end
     end
-    -- yesterday stays valid so a key collected late at night still works
     for _, offset in ipairs({0, -1}) do
-        if candidate == keyForDay(offset) then return true, "Key accepted." end
+        if candidate == keyForDay(offset) then return true, "key accepted" end
     end
     if CONFIG.keyEndpoint ~= "" then
         local ok, body = pcall(function()
@@ -341,13 +366,13 @@ function Key.check(value)
         if ok and type(body) == "string" then
             local lowered = string.lower(body)
             if string.find(lowered, "valid", 1, true) or string.find(lowered, "true", 1, true) then
-                return true, "Key accepted."
+                return true, "key accepted"
             end
-            return false, "That key was rejected."
+            return false, "key rejected by server"
         end
-        return false, "Could not reach the key server."
+        return false, "key server unreachable"
     end
-    return false, "That key is not valid."
+    return false, "key not valid"
 end
 function Key.remember(value)
     if not CONFIG.rememberKey or type(writefile) ~= "function" then return end
@@ -369,15 +394,12 @@ function Key.recall()
     return nil
 end
 function Key.copy(value)
-    if type(setclipboard) == "function" then
-        local ok = pcall(setclipboard, value)
-        return ok
-    end
+    if type(setclipboard) == "function" then return (pcall(setclipboard, value)) end
     return false
 end
 
 -- ======================================================================
--- embedded hero picture (JPEG, base64)
+-- the still, embedded (880x470 jpeg, base64)
 -- ======================================================================
 HERO_PICTURE = [==[
 /9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/
@@ -703,11 +725,12 @@ gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.DisplayOrder = 40
 gui.Parent = playerGui
 
-local CW, CH = 836, 512
-local RAIL = 214
+local CW, CH = 848, 524
+local RAIL = 198
+local HEAD = 62
 
 local motion = true
-local ambient = true
+local grain = true
 
 local bonds = {}
 local function on(signal, fn)
@@ -716,239 +739,170 @@ local function on(signal, fn)
     return c
 end
 
-local running = setmetatable({}, {__mode = "k"})
+local busy = setmetatable({}, {__mode = "k"})
 local function move(object, duration, props, style, direction)
-    local old = running[object]
+    local old = busy[object]
     if old then old:Cancel() end
     if not motion or duration <= 0 then
         for key, value in pairs(props) do object[key] = value end
         return nil
     end
     local t = glide(object, duration, props, style, direction)
-    running[object] = t
+    busy[object] = t
     return t
 end
 
-local function bloomAt(object, position)
-    if not motion then return end
-    local holder = object:FindFirstChild("__bloom")
-    if not holder then
-        holder = pane(object, 0, 0, 0, 0, T.white, 1)
-        holder.Size = UDim2.fromScale(1, 1)
-        holder.Name = "__bloom"
-        holder.ClipsDescendants = true
-        holder.ZIndex = (object.ZIndex or 1) + 3
-        round(holder, 14)
-    end
-    local origin = Vector2.new(0.5, 0.5)
-    if position then
-        local abs, size = object.AbsolutePosition, object.AbsoluteSize
-        if size.X > 0 and size.Y > 0 then
-            origin = Vector2.new((position.X - abs.X) / size.X, (position.Y - abs.Y) / size.Y)
-        end
-    end
-    local dot = make("Frame", holder, {
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(origin.X, origin.Y),
-        Size = UDim2.fromOffset(0, 0), BackgroundColor3 = T.hazel,
-        BackgroundTransparency = 0.6, BorderSizePixel = 0,
-        ZIndex = holder.ZIndex + 1,
-    })
-    round(dot, 200)
-    local reach = math.max(object.AbsoluteSize.X, object.AbsoluteSize.Y) * 2.2
-    glide(dot, 0.55, {Size = UDim2.fromOffset(reach, reach), BackgroundTransparency = 1})
-    task.delay(0.6, function() if dot.Parent then dot:Destroy() end end)
-end
-
 -- ---------------------------------------------------------------- shell
-local halo = pane(gui, 0, 0, CW + 120, CH + 120, T.peri, 0.94)
-halo.AnchorPoint = Vector2.new(0.5, 0.5)
-halo.Position = UDim2.fromScale(0.5, 0.5)
-halo.ZIndex = 1
-round(halo, 60)
-local haloScale = make("UIScale", halo, {Scale = 1})
-
-local shell = pane(gui, 0, 0, CW, CH, T.deep)
+local shell = pane(gui, 0, 0, CW, CH, T.void)
 shell.AnchorPoint = Vector2.new(0.5, 0.5)
 shell.Position = UDim2.fromScale(0.5, 0.5)
 shell.ClipsDescendants = true
 shell.ZIndex = 3
-round(shell, 24)
+round(shell, 8)
 local shellScale = make("UIScale", shell, {Scale = 1})
-local shellRing = ring(shell, T.hair, 0.55)
-make("UIGradient", shell, {
-    Rotation = 118,
-    Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, Color3.fromRGB(26, 31, 52)),
-        ColorSequenceKeypoint.new(0.55, Color3.fromRGB(19, 23, 39)),
-        ColorSequenceKeypoint.new(1, Color3.fromRGB(24, 28, 47)),
-    }),
-})
+local shellRing = ring(shell, T.edge, 0.5)
 
--- drifting light wash
-local washes = {}
-for i = 1, 3 do
-    local hue = i == 1 and T.peri or (i == 2 and T.hazel or T.sky)
-    local w = pane(shell, 0, 0, 300, 300, hue, 0.95)
-    w.ZIndex = 3
-    round(w, 150)
-    washes[i] = {object = w, phase = i * 2.4, rx = 210 + i * 40, ry = 96 + i * 22}
-end
+-- a breath of heat bleeding in from the top left, same light as the map
+local bleed = pane(shell, 0, 0, CW, CH, T.void, 1)
+bleed.ZIndex = 3
+local bleedGlow = softGlow(bleed, 40, 20, 520, T.ember, 0.07, 12, 3)
 
--- dust motes
+-- drifting grain
 local rng = Random.new(60217)
-local motes = {}
-for i = 1, 22 do
-    local size = (i % 6 == 0) and 3 or 2
-    local m = pane(shell, 0, 0, size, size, T.pale, 0.55)
-    m.ZIndex = 4
-    round(m, 3)
-    motes[i] = {
-        object = m, x = rng:NextNumber(0, CW), y = rng:NextNumber(0, CH),
-        speed = rng:NextNumber(4, 14), sway = rng:NextNumber(5, 18), phase = rng:NextNumber(0, 6.3),
+local specks = {}
+for i = 1, 26 do
+    local s = pane(shell, 0, 0, (i % 7 == 0) and 2 or 1, (i % 7 == 0) and 2 or 1, T.dim, 0.55)
+    s.ZIndex = 4
+    specks[i] = {
+        object = s, x = rng:NextNumber(0, CW), y = rng:NextNumber(0, CH),
+        rise = rng:NextNumber(3, 11), sway = rng:NextNumber(4, 14),
+        phase = rng:NextNumber(0, 6.3),
     }
 end
 
 -- ---------------------------------------------------------------- rail
-local rail = pane(shell, 0, 0, RAIL, CH, T.ink, 0.35)
+local rail = pane(shell, 0, 0, RAIL, CH, T.pit)
 rail.ZIndex = 10
-make("UIGradient", rail, {
-    Rotation = 90,
-    Color = ColorSequence.new(Color3.fromRGB(20, 24, 40), Color3.fromRGB(15, 18, 31)),
-})
-pane(shell, RAIL, 0, 1, CH, T.hair, 0.72).ZIndex = 11
+pane(shell, RAIL, 0, 1, CH, T.hair).ZIndex = 11
 
-local sigil = pane(rail, 26, 26, 34, 34, T.hazel, 0.82)
-sigil.ZIndex = 12
-round(sigil, 12)
-ring(sigil, T.hazel, 0.5)
-local sigilMark = write(sigil, "✦", 0, 0, 34, 34, 17, T.hazel, "bold", Enum.TextXAlignment.Center)
-sigilMark.ZIndex = 13
-local railBrand = write(rail, CONFIG.brand, 70, 24, 120, 22, 20, T.white, "display")
-railBrand.ZIndex = 12
-write(rail, "control panel", 71, 44, 130, 16, 10, T.mist, "light").ZIndex = 12
+local sigilDot = dot(rail, 30, 34, 7, T.ember, 0, 12)
+local sigilHalo = dot(rail, 30, 34, 20, T.ember, 0.86, 11)
+write(rail, CONFIG.brand, 46, 22, 120, 16, 14, T.text, "semi").ZIndex = 12
+local railSub = write(rail, spaced("CONSOLE"), 47, 38, 140, 12, 8, T.faint, "mono")
+railSub.ZIndex = 12
 
-write(rail, "SECTIONS", 28, 86, 150, 16, 9, T.hair, "semi").ZIndex = 12
+pane(rail, 22, 64, RAIL - 44, 1, T.hair).ZIndex = 11
 
 local navOrder = {
-    {name = "Combat",   glyph = "❖", note = "Weave, counters, finishers"},
-    {name = "Movement", glyph = "➶", note = "Traversal and speed"},
-    {name = "Parkour",  glyph = "⤤", note = "Rooftops and vaults"},
-    {name = "Farming",  glyph = "✿", note = "Loops and payouts"},
-    {name = "Visuals",  glyph = "◎", note = "ESP, chams, overlays"},
-    {name = "Settings", glyph = "⚙", note = "Interface and session"},
+    {name = "Combat",   note = "weave · counters · finishers"},
+    {name = "Movement", note = "traversal · speed"},
+    {name = "Parkour",  note = "rooftops · vaults"},
+    {name = "Farming",  note = "loops · payouts"},
+    {name = "Visuals",  note = "esp · chams · overlays"},
+    {name = "Settings", note = "interface · session"},
 }
 
-local navTop, navStep = 112, 40
-local capsule = pane(rail, 18, navTop, RAIL - 36, 34, T.hazel, 0.86)
-capsule.ZIndex = 12
-round(capsule, 12)
-local capsuleRing = ring(capsule, T.hazel, 0.55)
-local capsuleBar = pane(capsule, 0, 9, 3, 16, T.hazel)
-capsuleBar.ZIndex = 13
-round(capsuleBar, 3)
+local navTop, navStep = 86, 32
+local tick = pane(rail, 22, navTop + 9, 2, 14, T.ember)
+tick.ZIndex = 13
 
 local nav = {}
 for index, entry in ipairs(navOrder) do
-    local b = press(rail, 18, navTop + (index - 1) * navStep, RAIL - 36, 34)
+    local b = press(rail, 0, navTop + (index - 1) * navStep, RAIL - 1, navStep)
     b.ZIndex = 14
-    round(b, 12)
-    local glyph = write(b, entry.glyph, 14, 0, 20, 34, 14, T.hair, "body", Enum.TextXAlignment.Center)
-    glyph.ZIndex = 15
-    local name = write(b, entry.name, 42, 0, RAIL - 86, 34, 13, T.mist, "semi")
+    local tint = pane(b, 0, 0, RAIL - 1, navStep, T.bright, 1)
+    tint.ZIndex = 14
+    local num = write(b, string.format("%02d", index), 34, 0, 20, navStep, 9, T.faint, "mono")
+    num.ZIndex = 15
+    local name = write(b, entry.name, 58, 0, RAIL - 80, navStep, 12, T.dim, "ui")
     name.ZIndex = 15
-    nav[entry.name] = {button = b, glyph = glyph, label = name, index = index, note = entry.note}
+    nav[entry.name] = {button = b, tint = tint, num = num, label = name, index = index, note = entry.note}
 end
 
--- key chip
-local keyChip = pane(rail, 18, CH - 86, RAIL - 36, 36, T.mint, 0.88)
-keyChip.ZIndex = 12
-round(keyChip, 12)
-ring(keyChip, T.mint, 0.68)
-local keyDot = pane(keyChip, 14, 16, 6, 6, T.mint)
-keyDot.ZIndex = 13
-round(keyDot, 6)
-local keyChipLabel = write(keyChip, "Key active", 28, 0, 120, 36, 11, T.mint, "semi")
-keyChipLabel.ZIndex = 13
-
-local hintText = write(rail, "RightShift  ·  hide", 28, CH - 42, 160, 20, 10, T.hair, "light")
-hintText.ZIndex = 12
+-- key state
+local keyRow = pane(rail, 22, CH - 74, RAIL - 44, 1, T.hair)
+keyRow.ZIndex = 11
+local keyDot = dot(rail, 26, CH - 54, 5, T.good, 0, 12)
+local keyLabel = write(rail, "key active", 36, CH - 62, 120, 16, 10, T.good, "mono")
+keyLabel.ZIndex = 12
+local hintLabel = write(rail, "RightShift  hide", 36, CH - 42, 140, 16, 9, T.faint, "mono")
+hintLabel.ZIndex = 12
 
 -- ---------------------------------------------------------------- header
-local headY = 26
-local pageTitle = write(shell, "Combat", RAIL + 32, headY, 320, 34, 26, T.white, "display")
+local pageTitle = write(shell, "Combat", RAIL + 26, 18, 320, 24, 19, T.text, "semi")
 pageTitle.ZIndex = 12
-local pageNote = write(shell, "", RAIL + 33, headY + 32, 340, 18, 11, T.mist, "light")
+local pageNote = write(shell, "", RAIL + 27, 40, 340, 14, 9, T.faint, "mono")
 pageNote.ZIndex = 12
+pane(shell, RAIL + 1, HEAD, CW - RAIL - 1, 1, T.hair).ZIndex = 12
 
 local function headChip(glyph, x, size)
-    local b = press(shell, CW + x, headY + 4, 32, 32)
+    local b = press(shell, CW + x, 20, 26, 24)
     b.BackgroundColor3 = T.raised
-    b.BackgroundTransparency = 0.6
+    b.BackgroundTransparency = 1
     b.ZIndex = 12
-    round(b, 11)
-    local r = ring(b, T.hair, 0.7)
-    local g = write(b, glyph, 0, 0, 32, 32, size or 14, T.mist, "body", Enum.TextXAlignment.Center)
+    round(b, 4)
+    local r = ring(b, T.hair, 0.4)
+    local g = write(b, glyph, 0, 0, 26, 24, size or 12, T.dim, "ui", Enum.TextXAlignment.Center)
     g.ZIndex = 13
     on(b.MouseEnter, function()
-        move(b, 0.16, {BackgroundTransparency = 0.3})
-        move(g, 0.16, {TextColor3 = T.white})
-        move(r, 0.16, {Transparency = 0.35})
+        move(b, 0.14, {BackgroundTransparency = 0.5})
+        move(g, 0.14, {TextColor3 = T.text})
+        move(r, 0.14, {Transparency = 0, Color = T.edge})
     end)
     on(b.MouseLeave, function()
-        move(b, 0.2, {BackgroundTransparency = 0.6})
-        move(g, 0.2, {TextColor3 = T.mist})
-        move(r, 0.2, {Transparency = 0.7})
+        move(b, 0.18, {BackgroundTransparency = 1})
+        move(g, 0.18, {TextColor3 = T.dim})
+        move(r, 0.18, {Transparency = 0.4, Color = T.hair})
     end)
     return b, g
 end
-local searchChip = headChip("⌕", -118, 15)
-local themeChip = headChip("◐", -78)
-local hideChip = headChip("—", -38, 13)
+local findChip = headChip("/", -104, 11)
+local tintChip = headChip("◐", -74)
+local hideChip = headChip("—", -44, 11)
 
-local searchWrap = pane(shell, RAIL + 32, headY + 56, CW - RAIL - 70, 0, T.raised, 0.55)
-searchWrap.ZIndex = 30
-searchWrap.ClipsDescendants = true
-round(searchWrap, 12)
-local searchRing = ring(searchWrap, T.hazel, 0.65)
-local searchField = make("TextBox", searchWrap, {
-    Position = UDim2.fromOffset(16, 0), Size = UDim2.new(1, -32, 1, 0),
+local findWrap = pane(shell, RAIL + 26, HEAD + 12, CW - RAIL - 70, 0, T.panel)
+findWrap.ZIndex = 30
+findWrap.ClipsDescendants = true
+round(findWrap, 4)
+local findRing = ring(findWrap, T.hair, 0.2)
+local findField = make("TextBox", findWrap, {
+    Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -24, 1, 0),
     BackgroundTransparency = 1, BorderSizePixel = 0, Text = "",
-    PlaceholderText = "Search this page…", ClearTextOnFocus = false,
-    TextSize = 12, TextColor3 = T.white, PlaceholderColor3 = T.hair,
+    PlaceholderText = "filter", ClearTextOnFocus = false,
+    TextSize = 11, TextColor3 = T.text, PlaceholderColor3 = T.faint,
     TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 31,
 })
-applyFont(searchField, "body")
+applyFont(findField, "mono")
 
 -- ---------------------------------------------------------------- stage
-local stageTop = headY + 64
-local stage = pane(shell, RAIL + 1, stageTop, CW - RAIL - 1, CH - stageTop, T.deep, 1)
+local stageTop = HEAD + 1
+local stage = pane(shell, RAIL + 1, stageTop, CW - RAIL - 1, CH - stageTop, T.void, 1)
 stage.ZIndex = 10
 stage.ClipsDescendants = true
 
-local colGap = 16
-local colWidth = math.floor((CW - RAIL - 1 - 32 - colGap) / 2)
+local gutter = 14
+local colWidth = math.floor((CW - RAIL - 1 - 28 - gutter) / 2)
 
 local pages = {}
-local function newPage(name, note)
-    local holder = pane(stage, 0, 0, CW - RAIL - 1, CH - stageTop, T.deep, 1)
+local function newPage(name)
+    local holder = pane(stage, 0, 0, CW - RAIL - 1, CH - stageTop, T.void, 1)
     holder.ZIndex = 11
     holder.Visible = false
     local columns = {}
     for i = 1, 2 do
         local sf = make("ScrollingFrame", holder, {
-            Position = UDim2.fromOffset(16 + (i - 1) * (colWidth + colGap), 0),
-            Size = UDim2.new(0, colWidth, 1, -16),
+            Position = UDim2.fromOffset(14 + (i - 1) * (colWidth + gutter), 14),
+            Size = UDim2.new(0, colWidth, 1, -28),
             BackgroundTransparency = 1, BorderSizePixel = 0,
             CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
-            ScrollBarThickness = 3, ScrollBarImageColor3 = T.hazel,
-            ScrollBarImageTransparency = 0.55, ZIndex = 11, ClipsDescendants = true,
+            ScrollBarThickness = 2, ScrollBarImageColor3 = T.ember,
+            ScrollBarImageTransparency = 0.5, ZIndex = 11, ClipsDescendants = true,
         })
-        make("UIListLayout", sf, {SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 14)})
-        make("UIPadding", sf, {PaddingRight = UDim.new(0, 8), PaddingBottom = UDim.new(0, 18)})
+        make("UIListLayout", sf, {SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 12)})
+        make("UIPadding", sf, {PaddingRight = UDim.new(0, 8), PaddingBottom = UDim.new(0, 16)})
         columns[i] = sf
     end
-    local page = {holder = holder, columns = columns, groups = {}, tally = {0, 0}, note = note}
+    local page = {holder = holder, columns = columns, groups = {}, tally = {0, 0}}
     pages[name] = page
     return page
 end
@@ -956,53 +910,55 @@ end
 -- ---------------------------------------------------------------- group
 local function newGroup(page, column, title)
     page.tally[column] = page.tally[column] + 1
-    local card = pane(page.columns[column], 0, 0, colWidth, 0, T.slate, 0.42)
+    local card = pane(page.columns[column], 0, 0, colWidth, 0, T.panel)
     card.Size = UDim2.new(1, 0, 0, 0)
     card.AutomaticSize = Enum.AutomaticSize.Y
     card.LayoutOrder = page.tally[column]
     card.ZIndex = 12
     card.ClipsDescendants = true
-    round(card, 16)
-    local cardRing = ring(card, T.hair, 0.72)
-    make("UIGradient", card, {
-        Rotation = 90,
-        Color = ColorSequence.new(Color3.fromRGB(42, 48, 74), Color3.fromRGB(30, 35, 56)),
-    })
+    round(card, 6)
+    local cardRing = ring(card, T.hair, 0.15)
 
-    local head = press(card, 0, 0, colWidth, 42)
-    head.Size = UDim2.new(1, 0, 0, 42)
+    local head = press(card, 0, 0, colWidth, 34)
+    head.Size = UDim2.new(1, 0, 0, 34)
     head.ZIndex = 14
-    local headText = write(head, title, 18, 0, colWidth - 52, 42, 13, T.white, "semi")
+    local accent = pane(head, 14, 15, 4, 4, T.ember, 0.3)
+    accent.ZIndex = 15
+    round(accent, 4)
+    local headText = write(head, spaced(string.upper(title)), 26, 0, colWidth - 60, 34, 8, T.dim, "mono")
     headText.ZIndex = 15
-    local chev = write(head, "⌃", 0, 0, colWidth - 16, 42, 12, T.hair, "body", Enum.TextXAlignment.Right)
+    local chev = write(head, "−", 0, 0, colWidth - 14, 34, 11, T.faint, "mono", Enum.TextXAlignment.Right)
     chev.ZIndex = 15
+    local rule = pane(card, 0, 34, colWidth, 1, T.hair)
+    rule.Size = UDim2.new(1, 0, 0, 1)
+    rule.ZIndex = 14
 
-    local body = pane(card, 0, 42, colWidth, 0, T.slate, 1)
+    local body = pane(card, 0, 35, colWidth, 0, T.panel, 1)
     body.Size = UDim2.new(1, 0, 0, 0)
     body.AutomaticSize = Enum.AutomaticSize.Y
     body.ZIndex = 13
     body.ClipsDescendants = true
-    make("UIListLayout", body, {SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 2)})
-    make("UIPadding", body, {PaddingBottom = UDim.new(0, 12)})
+    make("UIListLayout", body, {SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0)})
+    make("UIPadding", body, {PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 8)})
 
     local group = {card = card, body = body, ring = cardRing, title = title, open = true, tally = 0}
 
     on(head.MouseEnter, function()
-        move(cardRing, 0.16, {Transparency = 0.4, Color = T.hazel})
-        move(headText, 0.16, {TextColor3 = T.hazel})
+        move(headText, 0.14, {TextColor3 = T.text})
+        move(accent, 0.14, {BackgroundTransparency = 0})
     end)
     on(head.MouseLeave, function()
-        move(cardRing, 0.2, {Transparency = 0.72, Color = T.hair})
-        move(headText, 0.2, {TextColor3 = T.white})
+        move(headText, 0.18, {TextColor3 = T.dim})
+        move(accent, 0.18, {BackgroundTransparency = 0.3})
     end)
     on(head.Activated, function()
         group.open = not group.open
-        move(chev, 0.28, {Rotation = group.open and 0 or 180})
+        chev.Text = group.open and "−" or "+"
         if group.open then
             body.Visible = true
             body.AutomaticSize = Enum.AutomaticSize.None
             body.Size = UDim2.new(1, 0, 0, 0)
-            local t = move(body, 0.3, {Size = UDim2.new(1, 0, 0, group.height or 0)})
+            local t = move(body, 0.26, {Size = UDim2.new(1, 0, 0, group.height or 0)})
             local function settle()
                 if group.open then
                     body.AutomaticSize = Enum.AutomaticSize.Y
@@ -1014,10 +970,8 @@ local function newGroup(page, column, title)
             group.height = body.AbsoluteSize.Y
             body.AutomaticSize = Enum.AutomaticSize.None
             body.Size = UDim2.new(1, 0, 0, group.height)
-            local t = move(body, 0.26, {Size = UDim2.new(1, 0, 0, 0)})
-            local function settle()
-                if not group.open then body.Visible = false end
-            end
+            local t = move(body, 0.22, {Size = UDim2.new(1, 0, 0, 0)})
+            local function settle() if not group.open then body.Visible = false end end
             if t then t.Completed:Once(settle) else settle() end
         end
     end)
@@ -1028,96 +982,95 @@ end
 
 local function newLine(group, height)
     group.tally = group.tally + 1
-    local line = pane(group.body, 0, 0, colWidth, height or 34, T.slate, 1)
-    line.Size = UDim2.new(1, 0, 0, height or 34)
+    local line = pane(group.body, 0, 0, colWidth, height or 30, T.panel, 1)
+    line.Size = UDim2.new(1, 0, 0, height or 30)
     line.LayoutOrder = group.tally
     line.ZIndex = 14
     return line
 end
 
-local function washOnHover(line)
-    local wash = pane(line, 0, 0, colWidth, 34, T.white, 1)
-    wash.Size = UDim2.fromScale(1, 1)
-    wash.ZIndex = 14
-    on(line.MouseEnter, function() move(wash, 0.15, {BackgroundTransparency = 0.955}) end)
-    on(line.MouseLeave, function() move(wash, 0.2, {BackgroundTransparency = 1}) end)
-    return wash
+local function hoverLine(line)
+    local tintBar = pane(line, 0, 0, colWidth, 30, T.bright, 1)
+    tintBar.Size = UDim2.fromScale(1, 1)
+    tintBar.ZIndex = 14
+    on(line.MouseEnter, function() move(tintBar, 0.13, {BackgroundTransparency = 0.965}) end)
+    on(line.MouseLeave, function() move(tintBar, 0.18, {BackgroundTransparency = 1}) end)
+    return tintBar
 end
 
--- pill switch ---------------------------------------------------------
+-- switch: a small square that fills with heat
 local function addSwitch(group, name, default, callback)
-    local line = newLine(group, 34)
-    washOnHover(line)
-    local hit = press(line, 0, 0, colWidth, 34)
+    local line = newLine(group, 30)
+    hoverLine(line)
+    local hit = press(line, 0, 0, colWidth, 30)
     hit.Size = UDim2.fromScale(1, 1)
     hit.ZIndex = 17
-    local label = write(line, name, 18, 0, colWidth - 86, 34, 12, T.pale, "body")
+    local label = write(line, name, 14, 0, colWidth - 60, 30, 11.5, T.dim, "ui")
     label.ZIndex = 15
     label.TextTruncate = Enum.TextTruncate.AtEnd
 
-    local pill = pane(line, 0, 7, 38, 20, T.raised, 0.15)
-    pill.Position = UDim2.new(1, -56, 0, 7)
-    pill.ZIndex = 15
-    round(pill, 10)
-    local pillRing = ring(pill, T.hair, 0.6)
-    local knob = pane(pill, 3, 3, 14, 14, T.mist)
-    knob.ZIndex = 16
-    round(knob, 7)
-    local sheen = pane(pill, 0, 0, 38, 20, T.hazel, 1)
-    sheen.ZIndex = 15
-    round(sheen, 10)
+    local pad = pane(line, 0, 8, 14, 14, T.raised, 0.35)
+    pad.Position = UDim2.new(1, -28, 0, 8)
+    pad.ZIndex = 15
+    round(pad, 3)
+    local padRing = ring(pad, T.edge, 0.3)
+    local core = pane(pad, 3, 3, 8, 8, T.ember, 1)
+    core.ZIndex = 16
+    round(core, 2)
+    local coreScale = make("UIScale", core, {Scale = 0.4})
+    local halo = pane(line, 0, 5, 20, 20, T.ember, 1)
+    halo.Position = UDim2.new(1, -31, 0, 5)
+    halo.ZIndex = 14
+    round(halo, 6)
 
     local state = default and true or false
     local function paint(instant)
-        local d = instant and 0 or 0.26
-        move(knob, d, {
-            Position = UDim2.fromOffset(state and 21 or 3, 3),
-            BackgroundColor3 = state and T.white or T.mist,
-        }, Enum.EasingStyle.Back)
-        move(sheen, d, {BackgroundTransparency = state and 0.12 or 1})
-        move(pillRing, d, {Color = state and T.hazel or T.hair, Transparency = state and 0.35 or 0.6})
-        move(label, d, {TextColor3 = state and T.white or T.pale})
+        local d = instant and 0 or 0.2
+        move(core, d, {BackgroundTransparency = state and 0 or 1})
+        move(coreScale, d, {Scale = state and 1 or 0.4}, Enum.EasingStyle.Back)
+        move(padRing, d, {Color = state and T.ember or T.edge, Transparency = state and 0 or 0.3})
+        move(label, d, {TextColor3 = state and T.text or T.dim})
+        move(halo, d, {BackgroundTransparency = state and 0.86 or 1})
     end
     paint(true)
 
     on(hit.Activated, function()
         state = not state
         paint(false)
-        bloomAt(line)
         if callback then task.spawn(callback, state) end
     end)
     return {get = function() return state end}
 end
 
--- slider --------------------------------------------------------------
+-- dial
 local function addDial(group, name, low, high, default, suffix, places, callback)
-    local line = newLine(group, 46)
-    local label = write(line, name, 18, 4, colWidth - 110, 18, 12, T.pale, "body")
+    local line = newLine(group, 40)
+    local label = write(line, name, 14, 2, colWidth - 110, 16, 11.5, T.dim, "ui")
     label.ZIndex = 15
     label.TextTruncate = Enum.TextTruncate.AtEnd
-    local readout = write(line, "", 0, 4, colWidth - 18, 18, 12, T.hazel, "semi", Enum.TextXAlignment.Right)
+    local readout = write(line, "", 0, 2, colWidth - 14, 16, 10, T.ember, "mono", Enum.TextXAlignment.Right)
     readout.ZIndex = 15
 
-    local track = pane(line, 18, 30, colWidth - 36, 5, T.raised, 0.1)
-    track.Size = UDim2.new(1, -36, 0, 5)
+    local track = pane(line, 14, 26, colWidth - 28, 2, T.raised, 0)
+    track.Size = UDim2.new(1, -28, 0, 2)
     track.ZIndex = 15
-    round(track, 3)
-    local fill = pane(track, 0, 0, 0, 5, T.hazel)
+    local fill = pane(track, 0, 0, 0, 2, T.ember)
     fill.Size = UDim2.new(0, 0, 1, 0)
     fill.ZIndex = 16
-    round(fill, 3)
-    make("UIGradient", fill, {Color = ColorSequence.new(T.hazelDeep, T.hazel)})
-    local knob = pane(track, -7, -5, 15, 15, T.white)
+    local knob = pane(track, -4, -3, 8, 8, T.hot)
     knob.ZIndex = 17
-    round(knob, 8)
-    ring(knob, T.hazel, 0.4)
+    round(knob, 4)
     local knobScale = make("UIScale", knob, {Scale = 1})
+    local knobHalo = pane(track, -8, -7, 16, 16, T.ember, 0.84)
+    knobHalo.ZIndex = 16
+    round(knobHalo, 8)
 
     local current = default
     local function render(instant)
         local ratio = math.clamp((current - low) / math.max(0.0001, high - low), 0, 1)
         move(fill, instant and 0 or 0.1, {Size = UDim2.fromScale(ratio, 1)}, Enum.EasingStyle.Sine)
-        move(knob, instant and 0 or 0.1, {Position = UDim2.new(ratio, -7, 0, -5)}, Enum.EasingStyle.Sine)
+        move(knob, instant and 0 or 0.1, {Position = UDim2.new(ratio, -4, 0, -3)}, Enum.EasingStyle.Sine)
+        move(knobHalo, instant and 0 or 0.1, {Position = UDim2.new(ratio, -8, 0, -7)}, Enum.EasingStyle.Sine)
         readout.Text = string.format("%." .. (places or 1) .. "f%s", current, suffix or "")
     end
     render(true)
@@ -1128,22 +1081,22 @@ local function addDial(group, name, low, high, default, suffix, places, callback
         local span = math.max(1, track.AbsoluteSize.X)
         local ratio = math.clamp((x - base) / span, 0, 1)
         local raw = low + (high - low) * ratio
-        local step = (places == 0) and 1 or 10 ^ -(places or 1)
-        current = math.floor(raw / step + 0.5) * step
+        local stepSize = (places == 0) and 1 or 10 ^ -(places or 1)
+        current = math.floor(raw / stepSize + 0.5) * stepSize
         render(false)
         if callback then task.spawn(callback, current) end
     end
 
-    local hit = press(line, 10, 22, colWidth - 20, 22)
-    hit.Size = UDim2.new(1, -20, 0, 22)
+    local hit = press(line, 8, 18, colWidth - 16, 20)
+    hit.Size = UDim2.new(1, -16, 0, 20)
     hit.ZIndex = 18
-    on(hit.MouseEnter, function() move(knobScale, 0.16, {Scale = 1.25}) end)
+    on(hit.MouseEnter, function() move(knobScale, 0.15, {Scale = 1.4}) end)
     on(hit.MouseLeave, function() if not dragging then move(knobScale, 0.2, {Scale = 1}) end end)
     on(hit.InputBegan, function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
-            move(knobScale, 0.14, {Scale = 1.35})
+            move(knobScale, 0.12, {Scale = 1.6})
             apply(input.Position.X)
         end
     end)
@@ -1156,94 +1109,92 @@ local function addDial(group, name, low, high, default, suffix, places, callback
     on(UserInputService.InputEnded, function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch then
-            if dragging then
-                dragging = false
-                move(knobScale, 0.2, {Scale = 1})
-            end
+            if dragging then dragging = false move(knobScale, 0.2, {Scale = 1}) end
         end
     end)
     return {get = function() return current end}
 end
 
--- dropdown ------------------------------------------------------------
-local openSheet, openSheetWidth, openSheetChev = nil, 0, nil
-local sheetLayer = pane(shell, 0, 0, CW, CH, T.ink, 1)
+-- choice
+local openSheet, openSheetWidth, openSheetMark = nil, 0, nil
+local sheetLayer = pane(shell, 0, 0, CW, CH, T.void, 1)
 sheetLayer.Size = UDim2.fromScale(1, 1)
 sheetLayer.ZIndex = 80
 sheetLayer.Visible = false
-local sheetBlocker = press(sheetLayer, 0, 0, CW, CH)
-sheetBlocker.Size = UDim2.fromScale(1, 1)
-sheetBlocker.ZIndex = 80
+local sheetBlock = press(sheetLayer, 0, 0, CW, CH)
+sheetBlock.Size = UDim2.fromScale(1, 1)
+sheetBlock.ZIndex = 80
 
 local function closeSheet()
     if not openSheet then return end
-    local sheet, width, chev = openSheet, openSheetWidth, openSheetChev
-    openSheet, openSheetChev = nil, nil
+    local sheet, width, mark = openSheet, openSheetWidth, openSheetMark
+    openSheet, openSheetMark = nil, nil
     sheetLayer.Visible = false
-    if chev then move(chev, 0.2, {Rotation = 0}) end
-    local t = move(sheet, 0.16, {Size = UDim2.fromOffset(width, 0)})
+    if mark then mark.Text = "▾" end
+    local t = move(sheet, 0.14, {Size = UDim2.fromOffset(width, 0)})
     if t then t.Completed:Once(function() sheet:Destroy() end) else sheet:Destroy() end
 end
-on(sheetBlocker.Activated, closeSheet)
+on(sheetBlock.Activated, closeSheet)
 
 local function addChoice(group, name, options, startIndex, callback)
-    local line = newLine(group, 34)
-    washOnHover(line)
-    local hit = press(line, 0, 0, colWidth, 34)
+    local line = newLine(group, 30)
+    hoverLine(line)
+    local hit = press(line, 0, 0, colWidth, 30)
     hit.Size = UDim2.fromScale(1, 1)
     hit.ZIndex = 17
-    local label = write(line, name, 18, 0, math.floor(colWidth * 0.5) - 18, 34, 12, T.pale, "body")
+    local label = write(line, name, 14, 0, math.floor(colWidth * 0.45), 30, 11.5, T.dim, "ui")
     label.ZIndex = 15
     label.TextTruncate = Enum.TextTruncate.AtEnd
-    local value = write(line, options[startIndex or 1], 0, 0, colWidth - 40, 34, 12, T.hazel, "semi", Enum.TextXAlignment.Right)
+    local value = write(line, options[startIndex or 1], 0, 0, colWidth - 26, 30, 10, T.ember, "mono", Enum.TextXAlignment.Right)
     value.ZIndex = 15
     value.TextTruncate = Enum.TextTruncate.AtEnd
-    local chev = write(line, "⌄", 0, -2, colWidth - 18, 34, 12, T.hair, "body", Enum.TextXAlignment.Right)
-    chev.ZIndex = 15
+    local mark = write(line, "▾", 0, 0, colWidth - 12, 30, 8, T.faint, "mono", Enum.TextXAlignment.Right)
+    mark.ZIndex = 15
 
     local index = startIndex or 1
     on(hit.Activated, function()
         if openSheet then closeSheet() return end
-        bloomAt(line)
-        move(chev, 0.22, {Rotation = 180})
+        mark.Text = "▴"
         local scale = math.max(0.001, shellScale.Scale)
         local lineAbs, shellAbs = line.AbsolutePosition, shell.AbsolutePosition
         local localX = (lineAbs.X - shellAbs.X) / scale
         local localY = (lineAbs.Y - shellAbs.Y) / scale
         local width = line.AbsoluteSize.X / scale
-        local full = math.min(#options, 6) * 30 + 12
-        if localY + 36 + full > CH then localY = localY - full - 4 else localY = localY + 36 end
+        local full = math.min(#options, 6) * 26 + 8
+        if localY + 32 + full > CH then localY = localY - full - 2 else localY = localY + 31 end
 
         local sheet = pane(sheetLayer, localX, localY, width, 0, T.raised)
         sheet.ZIndex = 85
         sheet.ClipsDescendants = true
-        round(sheet, 14)
-        ring(sheet, T.hazel, 0.55)
+        round(sheet, 5)
+        ring(sheet, T.edge, 0.1)
         local list = make("ScrollingFrame", sheet, {
-            Position = UDim2.fromOffset(0, 6), Size = UDim2.new(1, 0, 1, -12),
+            Position = UDim2.fromOffset(0, 4), Size = UDim2.new(1, 0, 1, -8),
             BackgroundTransparency = 1, BorderSizePixel = 0,
             CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
-            ScrollBarThickness = 2, ScrollBarImageColor3 = T.hazel, ZIndex = 86,
+            ScrollBarThickness = 2, ScrollBarImageColor3 = T.ember, ZIndex = 86,
         })
         make("UIListLayout", list, {SortOrder = Enum.SortOrder.LayoutOrder})
         for i, option in ipairs(options) do
-            local item = press(list, 0, 0, width, 30)
-            item.Size = UDim2.new(1, 0, 0, 30)
-            item.BackgroundColor3 = T.hazel
-            item.BackgroundTransparency = (i == index) and 0.78 or 1
+            local item = press(list, 0, 0, width, 26)
+            item.Size = UDim2.new(1, 0, 0, 26)
+            item.BackgroundColor3 = T.ember
+            item.BackgroundTransparency = (i == index) and 0.84 or 1
             item.LayoutOrder = i
             item.ZIndex = 86
-            local itemText = write(item, option, 14, 0, width - 24, 30, 12,
-                (i == index) and T.white or T.mist, "body")
+            local bar = pane(item, 0, 0, 2, 26, T.ember, (i == index) and 0 or 1)
+            bar.ZIndex = 87
+            local itemText = write(item, option, 12, 0, width - 22, 26, 10,
+                (i == index) and T.text or T.dim, "mono")
             itemText.ZIndex = 87
             on(item.MouseEnter, function()
-                if i ~= index then move(item, 0.12, {BackgroundTransparency = 0.9}) end
-                move(itemText, 0.12, {TextColor3 = T.white})
+                if i ~= index then move(item, 0.1, {BackgroundTransparency = 0.93}) end
+                move(itemText, 0.1, {TextColor3 = T.text})
             end)
             on(item.MouseLeave, function()
                 if i ~= index then
-                    move(item, 0.16, {BackgroundTransparency = 1})
-                    move(itemText, 0.16, {TextColor3 = T.mist})
+                    move(item, 0.14, {BackgroundTransparency = 1})
+                    move(itemText, 0.14, {TextColor3 = T.dim})
                 end
             end)
             on(item.Activated, function()
@@ -1254,170 +1205,167 @@ local function addChoice(group, name, options, startIndex, callback)
             end)
         end
         sheetLayer.Visible = true
-        openSheet, openSheetWidth, openSheetChev = sheet, width, chev
-        move(sheet, 0.24, {Size = UDim2.fromOffset(width, full)}, Enum.EasingStyle.Back)
+        openSheet, openSheetWidth, openSheetMark = sheet, width, mark
+        move(sheet, 0.2, {Size = UDim2.fromOffset(width, full)})
     end)
     return {get = function() return options[index] end}
 end
 
--- field ---------------------------------------------------------------
+-- field
 local function addEntry(group, placeholder, callback)
-    local line = newLine(group, 42)
-    local wrap = pane(line, 18, 5, colWidth - 36, 32, T.raised, 0.35)
-    wrap.Size = UDim2.new(1, -36, 0, 32)
+    local line = newLine(group, 38)
+    local wrap = pane(line, 14, 4, colWidth - 28, 28, T.raised, 0.4)
+    wrap.Size = UDim2.new(1, -28, 0, 28)
     wrap.ZIndex = 15
-    round(wrap, 11)
-    local wrapRing = ring(wrap, T.hair, 0.6)
+    round(wrap, 4)
+    local wrapRing = ring(wrap, T.hair, 0.1)
     local field = make("TextBox", wrap, {
-        Position = UDim2.fromOffset(14, 0), Size = UDim2.new(1, -28, 1, 0),
+        Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -24, 1, 0),
         BackgroundTransparency = 1, BorderSizePixel = 0, Text = "",
         PlaceholderText = placeholder, ClearTextOnFocus = false,
-        TextSize = 12, TextColor3 = T.white, PlaceholderColor3 = T.hair,
+        TextSize = 10, TextColor3 = T.text, PlaceholderColor3 = T.faint,
         TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 16,
     })
-    applyFont(field, "body")
-    on(field.Focused, function() move(wrapRing, 0.16, {Color = T.hazel, Transparency = 0.25}) end)
+    applyFont(field, "mono")
+    on(field.Focused, function() move(wrapRing, 0.14, {Color = T.ember, Transparency = 0}) end)
     on(field.FocusLost, function()
-        move(wrapRing, 0.2, {Color = T.hair, Transparency = 0.6})
+        move(wrapRing, 0.18, {Color = T.hair, Transparency = 0.1})
         if callback then task.spawn(callback, field.Text) end
     end)
     return field
 end
 
--- note ----------------------------------------------------------------
+-- note
 local function addNote(group, value)
-    local line = newLine(group, 30)
+    local line = newLine(group, 28)
     local label = make("TextLabel", line, {
-        Position = UDim2.fromOffset(18, 0), Size = UDim2.new(1, -36, 1, 0),
-        BackgroundTransparency = 1, Text = value, TextSize = 11,
-        TextColor3 = T.hair, TextWrapped = true,
+        Position = UDim2.fromOffset(14, 0), Size = UDim2.new(1, -28, 1, 0),
+        BackgroundTransparency = 1, Text = value, TextSize = 9.5,
+        TextColor3 = T.faint, TextWrapped = true,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Center, ZIndex = 15,
     })
-    applyFont(label, "light")
+    applyFont(label, "mono")
     return label
 end
 
--- action --------------------------------------------------------------
+-- action
 local function addAction(group, name, callback)
-    local line = newLine(group, 44)
-    local b = press(line, 18, 5, colWidth - 36, 34)
-    b.Size = UDim2.new(1, -36, 0, 34)
-    b.BackgroundColor3 = T.hazel
-    b.BackgroundTransparency = 0.84
+    local line = newLine(group, 38)
+    local b = press(line, 14, 4, colWidth - 28, 28)
+    b.Size = UDim2.new(1, -28, 0, 28)
+    b.BackgroundColor3 = T.ember
+    b.BackgroundTransparency = 0.9
     b.ZIndex = 15
-    round(b, 12)
-    local bRing = ring(b, T.hazel, 0.55)
-    local t = write(b, name, 0, 0, colWidth - 54, 34, 12, T.hazel, "semi", Enum.TextXAlignment.Center)
+    round(b, 4)
+    local bRing = ring(b, T.ember, 0.6)
+    local t = write(b, spaced(string.upper(name)), 0, 0, colWidth - 28, 28, 8.5, T.ember, "mono", Enum.TextXAlignment.Center)
     t.Size = UDim2.fromScale(1, 1)
     t.ZIndex = 16
     on(b.MouseEnter, function()
-        move(b, 0.16, {BackgroundTransparency = 0.6})
-        move(bRing, 0.16, {Transparency = 0.2})
-        move(t, 0.16, {TextColor3 = T.white})
+        move(b, 0.14, {BackgroundTransparency = 0.72})
+        move(bRing, 0.14, {Transparency = 0.15})
+        move(t, 0.14, {TextColor3 = T.hot})
     end)
     on(b.MouseLeave, function()
-        move(b, 0.2, {BackgroundTransparency = 0.84})
-        move(bRing, 0.2, {Transparency = 0.55})
-        move(t, 0.2, {TextColor3 = T.hazel})
+        move(b, 0.18, {BackgroundTransparency = 0.9})
+        move(bRing, 0.18, {Transparency = 0.6})
+        move(t, 0.18, {TextColor3 = T.ember})
     end)
-    on(b.Activated, function()
-        bloomAt(b)
-        if callback then task.spawn(callback) end
-    end)
+    on(b.Activated, function() if callback then task.spawn(callback) end end)
     return b
 end
 
 -- ---------------------------------------------------------------- pages
-local combat = newPage("Combat", "Weave, counters and finishers")
+local combat = newPage("Combat")
 do
-    local a = newGroup(combat, 1, "Auto weave & counter")
+    local a = newGroup(combat, 1, "auto weave")
     addSwitch(a, "Auto weave", true)
     addSwitch(a, "Floating action pill", true)
     addDial(a, "Pill scale", 0.5, 2, 1.15, "x", 2)
-    addChoice(a, "Weave engine", {"Hyper", "Classic", "Predictive", "Feint lock"}, 1)
+    addChoice(a, "Weave engine", {"hyper", "classic", "predictive", "feint lock"}, 1)
     addSwitch(a, "Adaptive range", true)
     addSwitch(a, "Hide menu in a fight", true)
 
-    local b = newGroup(combat, 1, "Who to skip")
+    local b = newGroup(combat, 1, "exclusions")
     addSwitch(b, "Gang members", false)
     addSwitch(b, "Gang allies", false)
     addSwitch(b, "Friends", false)
     addSwitch(b, "Pause while typing", true)
 
-    local c = newGroup(combat, 2, "Heavy, M1 & grab")
+    local c = newGroup(combat, 2, "heavy · m1 · grab")
     addSwitch(c, "Auto heavy", true)
-    addChoice(c, "Heavy mode", {"Combo hold", "Instant", "On stun", "Counter only"}, 1)
+    addChoice(c, "Heavy mode", {"combo hold", "instant", "on stun", "counter only"}, 1)
     addSwitch(c, "Auto M1 combo", true)
-    addChoice(c, "Combo pattern", {"3× M1 → heavy", "4× M1 → grab", "M1 spam", "Alternating"}, 1)
+    addChoice(c, "Combo pattern", {"3x m1 > heavy", "4x m1 > grab", "m1 spam", "alternating"}, 1)
     addSwitch(c, "Auto grab", true)
     addSwitch(c, "Auto finisher", true)
     addDial(c, "Finisher range", 0, 40, 20, " st", 1)
 
-    local d = newGroup(combat, 2, "Target")
-    addEntry(d, "Username or display name")
-    addNote(d, "Leave this blank and Hazel picks whoever is closest.")
+    local d = newGroup(combat, 2, "target")
+    addEntry(d, "username / display name")
+    addNote(d, "blank = nearest player")
 end
 
-local movement = newPage("Movement", "Traversal and speed")
+local movement = newPage("Movement")
 do
-    local a = newGroup(movement, 1, "Speed")
+    local a = newGroup(movement, 1, "speed")
     addSwitch(a, "Speed override", false)
     addDial(a, "Walk speed", 8, 60, 16, "", 0)
     addDial(a, "Jump power", 20, 200, 50, "", 0)
     addSwitch(a, "Smooth ramp", true)
 
-    local b = newGroup(movement, 2, "Behaviour")
-    addChoice(b, "Profile", {"Gentle", "Balanced", "Aggressive"}, 2)
+    local b = newGroup(movement, 2, "behaviour")
+    addChoice(b, "Profile", {"gentle", "balanced", "aggressive"}, 2)
     addSwitch(b, "Auto slide cancel", true)
     addSwitch(b, "Twist on landing", false)
-    addNote(b, "Gentler profiles move more like a person and draw less attention.")
-    addAction(b, "Restore defaults")
+    addNote(b, "gentler profiles read more like a person")
+    addAction(b, "restore defaults")
 end
 
-local parkour = newPage("Parkour", "Rooftops and vaults")
+local parkour = newPage("Parkour")
 do
-    local a = newGroup(parkour, 1, "Rooftops")
+    local a = newGroup(parkour, 1, "rooftops")
     addSwitch(a, "Auto vault", true)
     addSwitch(a, "Ledge grab assist", true)
     addDial(a, "Grab reach", 0, 12, 5, " st", 1)
     addSwitch(a, "Auto wall run", false)
-    addChoice(a, "Landing", {"Roll", "Absorb", "Nothing"}, 1)
+    addChoice(a, "Landing", {"roll", "absorb", "none"}, 1)
 
-    local b = newGroup(parkour, 2, "Routing")
+    local b = newGroup(parkour, 2, "routing")
     addSwitch(b, "Show route line", true)
-    addChoice(b, "Route style", {"Rooftop", "Street", "Mixed"}, 1)
+    addChoice(b, "Route style", {"rooftop", "street", "mixed"}, 1)
     addDial(b, "Look ahead", 10, 200, 70, " st", 0)
     addSwitch(b, "Avoid crowds", true)
-    addNote(b, "Hazel traces a path across the skyline and keeps you on it.")
+    addNote(b, "traces a path across the skyline and holds it")
 end
 
-local farming = newPage("Farming", "Loops and payouts")
+local farming = newPage("Farming")
 do
-    local a = newGroup(farming, 1, "Loop")
+    local a = newGroup(farming, 1, "loop")
     addSwitch(a, "Enable loop", false)
-    addChoice(a, "Priority", {"Closest", "Lowest health", "Highest bounty", "Random"}, 1)
+    addChoice(a, "Priority", {"closest", "lowest health", "highest bounty", "random"}, 1)
     addDial(a, "Search radius", 10, 300, 120, " st", 0)
     addSwitch(a, "Return to safety", true)
 
-    local b = newGroup(farming, 2, "Payout")
+    local b = newGroup(farming, 2, "payout")
     addSwitch(b, "Bank when full", true)
     addDial(b, "Bank at", 0, 100, 80, "%", 0)
-    addEntry(b, "Names to skip, comma separated")
-    addAction(b, "Run one cycle")
+    addEntry(b, "names to skip, comma separated")
+    addAction(b, "run one cycle")
 end
 
-local visuals = newPage("Visuals", "ESP, chams and overlays")
+local visuals = newPage("Visuals")
 do
-    local a = newGroup(visuals, 1, "Players")
+    local a = newGroup(visuals, 1, "players")
     addSwitch(a, "Player ESP", true)
     addSwitch(a, "Outline", true)
     addSwitch(a, "Health bar", true)
     addSwitch(a, "Distance", false)
-    addChoice(a, "Box style", {"Corner", "Full", "Dotted"}, 1)
+    addChoice(a, "Box style", {"corner", "full", "dotted"}, 1)
     addDial(a, "Opacity", 0, 100, 72, "%", 0)
 
-    local b = newGroup(visuals, 2, "Scene")
+    local b = newGroup(visuals, 2, "scene")
     addSwitch(b, "Chams", false)
     addSwitch(b, "Clear fog", true)
     addSwitch(b, "Full bright", false)
@@ -1425,38 +1373,32 @@ do
     addSwitch(b, "Hit markers", true)
 end
 
-local settings = newPage("Settings", "Interface and session")
+local settings = newPage("Settings")
 do
-    local a = newGroup(settings, 1, "Interface")
+    local a = newGroup(settings, 1, "interface")
     addSwitch(a, "Animations", true, function(v) motion = v end)
-    addSwitch(a, "Ambient light", true, function(v)
-        ambient = v
-        for _, w in ipairs(washes) do w.object.Visible = v end
+    addSwitch(a, "Grain", true, function(v)
+        grain = v
+        for _, s in ipairs(specks) do s.object.Visible = v end
     end)
-    addSwitch(a, "Dust motes", true, function(v)
-        for _, m in ipairs(motes) do m.object.Visible = v end
-    end)
-    addSwitch(a, "Outer glow", true, function(v) halo.Visible = v end)
+    addSwitch(a, "Edge glow", true, function(v) bleed.Visible = v end)
     addDial(a, "Window size", 70, 120, 100, "%", 0, function(v)
         shell.Size = UDim2.fromOffset(math.floor(CW * v / 100), math.floor(CH * v / 100))
-        halo.Size = UDim2.fromOffset(math.floor((CW + 120) * v / 100), math.floor((CH + 120) * v / 100))
     end)
 
-    local b = newGroup(settings, 2, "Session")
+    local b = newGroup(settings, 2, "session")
     addChoice(b, "Hide key", {"RightShift", "RightControl", "Insert", "F4"}, 1)
     addSwitch(b, "Remember last section", true)
-    addNote(b, "Your key is stored locally so Hazel opens straight up next time.")
-    addAction(b, "Forget my key", function()
+    addNote(b, "your key is stored locally at " .. CONFIG.keyFile)
+    addAction(b, "forget my key", function()
         if type(delfile) == "function" then pcall(delfile, CONFIG.keyFile) end
-        move(keyChip, 0.25, {BackgroundColor3 = T.rose})
-        move(keyDot, 0.25, {BackgroundColor3 = T.rose})
-        move(keyChipLabel, 0.25, {TextColor3 = T.rose})
-        keyChipLabel.Text = "Key forgotten"
+        move(keyDot, 0.2, {BackgroundColor3 = T.bad})
+        move(keyLabel, 0.2, {TextColor3 = T.bad})
+        keyLabel.Text = "key forgotten"
     end)
-    addAction(b, "Close Hazel", function()
-        move(shellScale, 0.26, {Scale = 0})
-        move(haloScale, 0.26, {Scale = 0})
-        task.delay(0.3, function() if gui.Parent then gui:Destroy() end end)
+    addAction(b, "close hazel", function()
+        move(shellScale, 0.24, {Scale = 0})
+        task.delay(0.28, function() if gui.Parent then gui:Destroy() end end)
     end)
 end
 
@@ -1469,18 +1411,18 @@ local function reveal(page)
     for i, group in ipairs(page.groups) do
         local card = group.card
         if motion then
-            card.Position = UDim2.fromOffset(0, 24)
+            card.Position = UDim2.fromOffset(0, 16)
             card.BackgroundTransparency = 1
             group.ring.Transparency = 1
-            task.delay(0.04 * i, function()
+            task.delay(0.035 * i, function()
                 if token ~= revealToken or not card.Parent then return end
-                glide(card, 0.42, {Position = UDim2.fromOffset(0, 0), BackgroundTransparency = 0.42})
-                glide(group.ring, 0.42, {Transparency = 0.72})
+                glide(card, 0.38, {Position = UDim2.fromOffset(0, 0), BackgroundTransparency = 0})
+                glide(group.ring, 0.38, {Transparency = 0.15})
             end)
         else
             card.Position = UDim2.fromOffset(0, 0)
-            card.BackgroundTransparency = 0.42
-            group.ring.Transparency = 0.72
+            card.BackgroundTransparency = 0
+            group.ring.Transparency = 0.15
         end
     end
 end
@@ -1495,32 +1437,34 @@ local function choosePage(name)
     for key, page in pairs(pages) do page.holder.Visible = key == name end
     for key, item in pairs(nav) do
         local active = key == name
-        move(item.label, 0.2, {TextColor3 = active and T.white or T.mist})
-        move(item.glyph, 0.2, {TextColor3 = active and T.hazel or T.hair})
+        move(item.label, 0.18, {TextColor3 = active and T.text or T.dim})
+        move(item.num, 0.18, {TextColor3 = active and T.ember or T.faint})
+        move(item.tint, 0.18, {BackgroundTransparency = active and 0.97 or 1})
     end
-    move(capsule, 0.34, {Position = UDim2.fromOffset(18, navTop + (entry.index - 1) * navStep)},
-        Enum.EasingStyle.Back)
-    -- title re-type
+    move(tick, 0.3, {Position = UDim2.fromOffset(22, navTop + (entry.index - 1) * navStep + 9)})
     if motion then
-        pageTitle.Position = UDim2.fromOffset(RAIL + 22, headY)
+        pageTitle.Position = UDim2.fromOffset(RAIL + 18, 18)
         pageTitle.TextTransparency = 1
         pageNote.TextTransparency = 1
-        glide(pageTitle, 0.36, {Position = UDim2.fromOffset(RAIL + 32, headY), TextTransparency = 0})
-        glide(pageNote, 0.42, {TextTransparency = 0})
+        glide(pageTitle, 0.34, {Position = UDim2.fromOffset(RAIL + 26, 18), TextTransparency = 0})
+        glide(pageNote, 0.4, {TextTransparency = 0})
     end
     reveal(pages[name])
 end
 
 for name, item in pairs(nav) do
-    on(item.button.Activated, function()
-        bloomAt(item.button)
-        choosePage(name)
-    end)
+    on(item.button.Activated, function() choosePage(name) end)
     on(item.button.MouseEnter, function()
-        if chosen ~= name then move(item.label, 0.14, {TextColor3 = T.white}) end
+        if chosen ~= name then
+            move(item.label, 0.12, {TextColor3 = T.text})
+            move(item.tint, 0.12, {BackgroundTransparency = 0.985})
+        end
     end)
     on(item.button.MouseLeave, function()
-        if chosen ~= name then move(item.label, 0.18, {TextColor3 = T.mist}) end
+        if chosen ~= name then
+            move(item.label, 0.16, {TextColor3 = T.dim})
+            move(item.tint, 0.16, {BackgroundTransparency = 1})
+        end
     end)
 end
 
@@ -1528,8 +1472,8 @@ local wanted = initialPage
 if not (wanted and pages[wanted]) then wanted = "Combat" end
 choosePage(wanted)
 
--- ---------------------------------------------------------------- search
-local searchOpen = false
+-- ---------------------------------------------------------------- find
+local findOpen = false
 local function filter(query)
     local needle = string.lower(query or "")
     for _, page in pairs(pages) do
@@ -1539,51 +1483,47 @@ local function filter(query)
         end
     end
 end
-on(searchChip.Activated, function()
-    searchOpen = not searchOpen
-    move(searchWrap, 0.28, {Size = UDim2.fromOffset(CW - RAIL - 70, searchOpen and 34 or 0)})
-    move(stage, 0.28, {
-        Position = UDim2.fromOffset(RAIL + 1, stageTop + (searchOpen and 42 or 0)),
-        Size = UDim2.fromOffset(CW - RAIL - 1, CH - stageTop - (searchOpen and 42 or 0)),
+on(findChip.Activated, function()
+    findOpen = not findOpen
+    move(findWrap, 0.24, {Size = UDim2.fromOffset(CW - RAIL - 70, findOpen and 28 or 0)})
+    move(stage, 0.24, {
+        Position = UDim2.fromOffset(RAIL + 1, stageTop + (findOpen and 38 or 0)),
+        Size = UDim2.fromOffset(CW - RAIL - 1, CH - stageTop - (findOpen and 38 or 0)),
     })
-    if searchOpen then
-        task.delay(0.12, function() if searchWrap.Parent then searchField:CaptureFocus() end end)
+    if findOpen then
+        task.delay(0.1, function() if findWrap.Parent then findField:CaptureFocus() end end)
     else
-        searchField.Text = ""
+        findField.Text = ""
         filter("")
     end
 end)
-on(searchField:GetPropertyChangedSignal("Text"), function() filter(searchField.Text) end)
+on(findField:GetPropertyChangedSignal("Text"), function() filter(findField.Text) end)
 
--- ---------------------------------------------------------------- theme
-local accents = {T.hazel, Color3.fromRGB(150, 170, 235), Color3.fromRGB(226, 136, 168), T.mint}
+-- ---------------------------------------------------------------- accent
+local accents = {T.ember, Color3.fromRGB(120, 196, 255), Color3.fromRGB(226, 120, 150), T.good}
 local accentIndex = 1
-on(themeChip.Activated, function()
+on(tintChip.Activated, function()
     accentIndex = accentIndex % #accents + 1
     local colour = accents[accentIndex]
-    T.hazel = colour
-    move(capsule, 0.3, {BackgroundColor3 = colour})
-    move(capsuleRing, 0.3, {Color = colour})
-    move(capsuleBar, 0.3, {BackgroundColor3 = colour})
-    move(sigil, 0.3, {BackgroundColor3 = colour})
-    move(sigilMark, 0.3, {TextColor3 = colour})
-    move(halo, 0.3, {BackgroundColor3 = colour})
-    for _, item in ipairs({searchRing}) do move(item, 0.3, {Color = colour}) end
+    T.ember = colour
+    move(tick, 0.25, {BackgroundColor3 = colour})
+    move(sigilDot, 0.25, {BackgroundColor3 = colour})
+    move(sigilHalo, 0.25, {BackgroundColor3 = colour})
+    glowTint(bleedGlow, colour)
 end)
 
 -- ---------------------------------------------------------------- window
-local launcher = press(gui, 0, 0, 52, 52)
-launcher.Position = UDim2.new(0, 22, 0.5, -26)
-launcher.BackgroundColor3 = T.deep
+local launcher = press(gui, 0, 0, 44, 44)
+launcher.Position = UDim2.new(0, 22, 0.5, -22)
+launcher.BackgroundColor3 = T.void
 launcher.ZIndex = 5
 launcher.Visible = false
-round(launcher, 18)
-ring(launcher, T.hazel, 0.4)
-local launcherMark = write(launcher, "✦", 0, 0, 52, 52, 20, T.hazel, "bold", Enum.TextXAlignment.Center)
-launcherMark.ZIndex = 6
+round(launcher, 6)
+ring(launcher, T.ember, 0.35)
+local launcherDot = dot(launcher, 22, 22, 8, T.ember, 0, 6)
 local launcherScale = make("UIScale", launcher, {Scale = 1})
-on(launcher.MouseEnter, function() move(launcherScale, 0.16, {Scale = 1.1}) end)
-on(launcher.MouseLeave, function() move(launcherScale, 0.2, {Scale = 1}) end)
+on(launcher.MouseEnter, function() move(launcherScale, 0.14, {Scale = 1.1}) end)
+on(launcher.MouseLeave, function() move(launcherScale, 0.18, {Scale = 1}) end)
 
 local shown = true
 local fit = 1
@@ -1593,26 +1533,18 @@ local function setShown(value)
     closeSheet()
     if value then
         shell.Visible = true
-        halo.Visible = true
         launcher.Visible = false
-        shellScale.Scale = fit * 0.92
-        haloScale.Scale = fit * 0.92
-        shell.Rotation = -1.2
-        move(shellScale, 0.36, {Scale = fit}, Enum.EasingStyle.Back)
-        move(haloScale, 0.36, {Scale = fit}, Enum.EasingStyle.Back)
-        move(shell, 0.36, {Rotation = 0})
+        shellScale.Scale = fit * 0.96
+        move(shellScale, 0.3, {Scale = fit})
         if pages[chosen] then reveal(pages[chosen]) end
     else
-        move(shellScale, 0.24, {Scale = fit * 0.92})
-        move(haloScale, 0.24, {Scale = fit * 0.92})
-        move(shell, 0.24, {Rotation = 1.2})
-        task.delay(motion and 0.25 or 0, function()
+        move(shellScale, 0.2, {Scale = fit * 0.96})
+        task.delay(motion and 0.21 or 0, function()
             if not shown and shell.Parent then
                 shell.Visible = false
-                halo.Visible = false
                 launcher.Visible = true
                 launcherScale.Scale = 0.6
-                glide(launcherScale, 0.3, {Scale = 1}, Enum.EasingStyle.Back)
+                glide(launcherScale, 0.28, {Scale = 1}, Enum.EasingStyle.Back)
             end
         end)
     end
@@ -1624,9 +1556,9 @@ on(UserInputService.InputBegan, function(input, processed)
     if input.KeyCode == Enum.KeyCode.RightShift then setShown(not shown) end
 end)
 
--- drag by the rail header
+-- drag by the rail head
 local dragging, dragFrom, dragOrigin = false, nil, nil
-local grip = press(shell, 0, 0, RAIL, 72)
+local grip = press(shell, 0, 0, RAIL, 64)
 grip.ZIndex = 11
 on(grip.InputBegan, function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
@@ -1644,7 +1576,6 @@ on(UserInputService.InputChanged, function(input)
         shell.Position = UDim2.new(
             dragOrigin.X.Scale, dragOrigin.X.Offset + delta.X,
             dragOrigin.Y.Scale, dragOrigin.Y.Offset + delta.Y)
-        halo.Position = shell.Position
     end
 end)
 on(UserInputService.InputEnded, function(input)
@@ -1660,9 +1591,8 @@ local function resize()
     local camera = workspace.CurrentCamera
     if not camera then return end
     local v = camera.ViewportSize
-    fit = math.max(0.3, math.min(1, (v.X - 30) / CW, (v.Y - 30) / CH))
-    shellScale.Scale = shown and fit or fit * 0.92
-    haloScale.Scale = shellScale.Scale
+    fit = math.max(0.3, math.min(1, (v.X - 28) / CW, (v.Y - 28) / CH))
+    shellScale.Scale = shown and fit or fit * 0.96
 end
 local function watchCamera()
     if cameraBond then cameraBond:Disconnect() end
@@ -1678,36 +1608,28 @@ local clock, backlog = 0, 0
 on(RunService.RenderStepped, function(dt)
     if not shell.Visible then return end
     backlog = backlog + dt
-    if backlog < 1 / 32 then return end
+    if backlog < 1 / 30 then return end
     clock = clock + backlog
     local step = backlog
     backlog = 0
 
-    if ambient then
-        for _, w in ipairs(washes) do
-            w.object.Position = UDim2.fromOffset(
-                CW / 2 - 150 + math.cos(clock * 0.16 + w.phase) * w.rx,
-                CH / 2 - 150 + math.sin(clock * 0.13 + w.phase) * w.ry)
-        end
-    end
-
-    for _, m in ipairs(motes) do
-        if m.object.Visible then
-            m.y = m.y - m.speed * step
-            if m.y < -6 then
-                m.y = CH + 6
-                m.x = rng:NextNumber(0, CW)
+    if grain then
+        for _, s in ipairs(specks) do
+            s.y = s.y - s.rise * step
+            if s.y < -4 then
+                s.y = CH + 4
+                s.x = rng:NextNumber(0, CW)
             end
-            m.object.Position = UDim2.fromOffset(m.x + math.sin(clock * 0.7 + m.phase) * m.sway, m.y)
-            m.object.BackgroundTransparency = 0.5 + 0.35 * math.sin(clock * 1.4 + m.phase)
+            s.object.Position = UDim2.fromOffset(s.x + math.sin(clock * 0.6 + s.phase) * s.sway, s.y)
+            s.object.BackgroundTransparency = 0.55 + 0.35 * math.sin(clock * 1.2 + s.phase)
         end
     end
 
-    local breath = 0.5 + 0.5 * math.sin(clock * 1.7)
-    halo.BackgroundTransparency = 0.95 - 0.035 * breath
-    shellRing.Transparency = 0.6 - 0.18 * breath
-    keyDot.BackgroundTransparency = 0.1 + 0.5 * breath
-    sigilMark.Rotation = math.sin(clock * 0.6) * 6
+    local breath = 0.5 + 0.5 * math.sin(clock * 1.6)
+    shellRing.Transparency = 0.5 - 0.12 * breath
+    sigilHalo.BackgroundTransparency = 0.88 - 0.06 * breath
+    keyDot.BackgroundTransparency = 0.1 + 0.45 * breath
+    if bleed.Visible then glowTo(bleedGlow, 0.75 + 0.25 * breath) end
 end)
 
 on(gui.Destroying, function()
@@ -1715,13 +1637,8 @@ on(gui.Destroying, function()
     for _, c in ipairs(bonds) do c:Disconnect() end
 end)
 
--- entrance
-shellScale.Scale = fit * 0.9
-haloScale.Scale = fit * 0.9
-shell.Rotation = -1.6
-glide(shellScale, 0.48, {Scale = fit}, Enum.EasingStyle.Back)
-glide(haloScale, 0.48, {Scale = fit}, Enum.EasingStyle.Back)
-glide(shell, 0.48, {Rotation = 0})
+shellScale.Scale = fit * 0.94
+glide(shellScale, 0.42, {Scale = fit})
 
 return gui
 
@@ -1729,9 +1646,11 @@ end
 
 -- ======================================================================
 -- ======================================================================
--- PORTAL — key gate, then the launch screen
+-- PORTAL — a star map around a collapsing core
 -- ======================================================================
 -- ======================================================================
+
+local function startPortal()
 
 for _, name in ipairs({"HazelPortal", "HazelConsole"}) do
     local old = playerGui:FindFirstChild(name)
@@ -1746,7 +1665,8 @@ portal.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 portal.DisplayOrder = 50
 portal.Parent = playerGui
 
-local PW, PH = 940, 576
+local PW, PH = 968, 604
+local CX, CY = 470, 296
 
 local ties = {}
 local function on(signal, fn)
@@ -1756,494 +1676,855 @@ local function on(signal, fn)
 end
 
 -- ---------------------------------------------------------------- shell
-local veil = pane(portal, 0, 0, 0, 0, Color3.new(0, 0, 0), 1)
+local veil = pane(portal, 0, 0, 0, 0, T.void, 1)
 veil.Size = UDim2.fromScale(1, 1)
 veil.ZIndex = 1
 
 local sheet = make("Frame", veil, {
     AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-    Size = UDim2.fromOffset(PW, PH), BackgroundColor3 = T.ink,
+    Size = UDim2.fromOffset(PW, PH), BackgroundColor3 = T.void,
     BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 2,
 })
-round(sheet, 26)
+round(sheet, 8)
 local sheetScale = make("UIScale", sheet, {Scale = 1})
-ring(sheet, T.hair, 0.6)
+ring(sheet, T.hair, 0.3)
 
--- the photograph, full bleed, slowly drifting
-local heroLayer, heroDrift = mountHero(sheet, PW + 80, PH + 80)
-heroLayer.Position = UDim2.fromOffset(-40, -40)
-heroLayer.ZIndex = 3
+-- everything that pans and zooms lives in here
+local space = pane(sheet, 0, 0, PW, PH, T.void, 1)
+space.ZIndex = 3
+local spaceScale = make("UIScale", space, {Scale = 1})
 
--- scrims
-local scrimBottom = pane(sheet, 0, 0, PW, PH, T.ink, 0)
-scrimBottom.ZIndex = 5
-make("UIGradient", scrimBottom, {
-    Rotation = 90,
-    Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.86),
-        NumberSequenceKeypoint.new(0.45, 0.66),
-        NumberSequenceKeypoint.new(1, 0.12),
-    }),
-})
-local scrimLeft = pane(sheet, 0, 0, PW, PH, T.ink, 0)
-scrimLeft.ZIndex = 5
-make("UIGradient", scrimLeft, {
-    Rotation = 0,
-    Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.3),
-        NumberSequenceKeypoint.new(0.55, 0.78),
-        NumberSequenceKeypoint.new(1, 0.94),
-    }),
-})
+local sky = Random.new(777013)
 
--- floating light orbs
-local orbRng = Random.new(1904)
-local orbs = {}
-for i = 1, 16 do
-    local size = orbRng:NextInteger(3, 8)
-    local o = pane(sheet, 0, 0, size, size, T.white, 0.6)
-    o.ZIndex = 6
-    round(o, 10)
-    orbs[i] = {
-        object = o, x = orbRng:NextNumber(0, PW), y = orbRng:NextNumber(0, PH),
-        rise = orbRng:NextNumber(5, 16), sway = orbRng:NextNumber(8, 26),
-        phase = orbRng:NextNumber(0, 6.3),
-    }
-end
-
--- ======================================================================
--- main screen (built first, revealed after the key check)
--- ======================================================================
-local main = pane(sheet, 0, 0, PW, PH, T.ink, 1)
-main.ZIndex = 10
-main.Visible = false
-
--- --- floating header
-local brandMark = write(main, "✦", 36, 18, 22, 30, 17, T.hazel, "bold")
-brandMark.ZIndex = 12
-local brandName = write(main, CONFIG.brand, 58, 18, 150, 30, 21, T.white, "display")
-brandName.ZIndex = 12
-
-local function glassPill(x, y, w, h, radius)
-    local p = pane(main, x, y, w, h, T.ink, 0.42)
-    p.ZIndex = 12
-    round(p, radius or math.floor(h / 2))
-    ring(p, T.pale, 0.82)
-    return p
-end
-
-local onlinePill = glassPill(PW - 356, 20, 96, 28)
-local onlineDot = pane(onlinePill, 13, 11, 6, 6, T.mint)
-onlineDot.ZIndex = 13
-round(onlineDot, 6)
-local onlineText = write(onlinePill, "0 online", 26, 0, 70, 28, 11, T.pale, "semi")
-onlineText.ZIndex = 13
-
-local keyPill = glassPill(PW - 250, 20, 108, 28)
-local keyPillDot = pane(keyPill, 13, 11, 6, 6, T.hazel)
-keyPillDot.ZIndex = 13
-round(keyPillDot, 6)
-write(keyPill, "key active", 26, 0, 84, 28, 11, T.hazel, "semi").ZIndex = 13
-
-local function headerChip(glyph, x, size)
-    local b = press(main, x, 20, 28, 28)
-    b.BackgroundColor3 = T.ink
-    b.BackgroundTransparency = 0.42
-    b.ZIndex = 12
-    round(b, 14)
-    local r = ring(b, T.pale, 0.82)
-    local g = write(b, glyph, 0, 0, 28, 28, size or 13, T.pale, "body", Enum.TextXAlignment.Center)
-    g.ZIndex = 13
-    on(b.MouseEnter, function()
-        glide(b, 0.15, {BackgroundTransparency = 0.15})
-        glide(g, 0.15, {TextColor3 = T.white})
-        glide(r, 0.15, {Transparency = 0.45})
-    end)
-    on(b.MouseLeave, function()
-        glide(b, 0.2, {BackgroundTransparency = 0.42})
-        glide(g, 0.2, {TextColor3 = T.pale})
-        glide(r, 0.2, {Transparency = 0.82})
-    end)
-    return b, g
-end
-local ambientChip = headerChip("◐", PW - 130)
-local tuckChip = headerChip("—", PW - 96, 12)
-local shutChip = headerChip("✕", PW - 62, 12)
-
--- --- left content block
-local eyebrow = write(main, string.upper(CONFIG.game), 52, 164, 300, 16, 10, T.hazel, "bold")
-eyebrow.ZIndex = 12
-
-local headline = write(main, CONFIG.headline, 52, 182, 510, 50, 34, T.white, "display")
-headline.ZIndex = 12
-headline.TextTruncate = Enum.TextTruncate.AtEnd
-
-local blurb = make("TextLabel", main, {
-    Position = UDim2.fromOffset(52, 246), Size = UDim2.fromOffset(410, 38),
-    BackgroundTransparency = 1, Text = CONFIG.blurb, TextSize = 13,
-    TextColor3 = T.pale, TextWrapped = true,
-    TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
-    ZIndex = 12,
-})
-applyFont(blurb, "light")
-
-local statPills = {}
-local function statPill(x, w, body, dotColour, textColour)
-    local p = pane(main, x, 296, w, 30, T.ink, 0.42)
-    p.ZIndex = 12
-    round(p, 15)
-    ring(p, T.pale, 0.82)
-    local textX = 14
-    local dot
-    if dotColour then
-        dot = pane(p, 14, 12, 6, 6, dotColour)
-        dot.ZIndex = 13
-        round(dot, 6)
-        textX = 27
+-- ---------------------------------------------------------------- nebula
+-- smoke banks: clumps of soft discs, grey, barely lit
+local cloudPlans = {
+    {x = 110, y = 300, w = 240, h = 360}, {x = 250, y = 560, w = 340, h = 140},
+    {x = 840, y = 480, w = 300, h = 220}, {x = 650, y = 70, w = 280, h = 130},
+    {x = 70, y = 70, w = 200, h = 140},
+}
+for _, plan in ipairs(cloudPlans) do
+    for _ = 1, 6 do
+        softGlow(space,
+            plan.x + sky:NextNumber(-0.5, 0.5) * plan.w,
+            plan.y + sky:NextNumber(-0.5, 0.5) * plan.h,
+            sky:NextNumber(120, 250), Color3.fromRGB(104, 104, 116), 0.075, 5, 3)
     end
-    local t = write(p, body, textX, 0, w - textX - 8, 30, 11, textColour or T.pale, "semi")
-    t.ZIndex = 13
-    table.insert(statPills, p)
-    return p, t, dot
 end
-local _, liveText, liveDot = statPill(52, 112, "0 playing", T.mint)
-local _, statusText = statPill(172, 74, "LIVE", T.mint, T.mint)
-statPill(254, 160, "Updated just now", nil, T.pale)
 
--- --- buttons
-local runW, runH = 212, 54
-local run = press(main, 52, 346, runW, runH)
-run.BackgroundColor3 = T.hazel
-run.ZIndex = 12
-run.ClipsDescendants = true
-round(run, 27)
-make("UIGradient", run, {Color = ColorSequence.new(T.hazel, T.hazelDeep), Rotation = 12})
-local runScale = make("UIScale", run, {Scale = 1})
-local runGlow = pane(main, 44, 340, runW + 16, runH + 12, T.hazel, 0.82)
-runGlow.ZIndex = 11
-round(runGlow, 33)
-local runSheen = pane(run, -80, -14, 42, runH + 28, T.white, 0.78)
-runSheen.Rotation = 16
-runSheen.ZIndex = 12
-local runText = write(run, "Run " .. CONFIG.brand, 0, 0, runW, runH, 15,
-    Color3.fromRGB(38, 24, 10), "bold", Enum.TextXAlignment.Center)
-runText.ZIndex = 14
-local runArrow = write(run, "→", runW - 44, 0, 24, runH, 16, Color3.fromRGB(38, 24, 10), "bold", Enum.TextXAlignment.Center)
-runArrow.ZIndex = 14
+-- a frame with no size; whatever is centred on it moves with it
+local function mover(parent, z)
+    return make("Frame", parent, {
+        AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(0, 0),
+        BackgroundTransparency = 1, ZIndex = z or 1,
+    })
+end
 
-on(run.MouseEnter, function()
-    glide(runScale, 0.16, {Scale = 1.03})
-    glide(runGlow, 0.16, {BackgroundTransparency = 0.66})
-    glide(runArrow, 0.16, {Position = UDim2.fromOffset(runW - 38, 0)})
-end)
-on(run.MouseLeave, function()
-    glide(runScale, 0.2, {Scale = 1})
-    glide(runGlow, 0.2, {BackgroundTransparency = 0.82})
-    glide(runArrow, 0.2, {Position = UDim2.fromOffset(runW - 44, 0)})
-end)
+-- ---------------------------------------------------------------- long arcs
+-- huge, almost-flat orbits sweeping across the frame, each with a comet
+local arcs = {}
+local arcPlans = {
+    {cx = 430, cy = 300, rx = 600, ry = 470, from = 0.55, sweep = 1.5, fade = 0.80},
+    {cx = 520, cy = 280, rx = 470, ry = 390, from = 3.10, sweep = 1.3, fade = 0.85},
+    {cx = 470, cy = 320, rx = 740, ry = 540, from = 1.90, sweep = 1.1, fade = 0.88},
+}
+local function arcPoint(plan, t)
+    local a = plan.from + t * plan.sweep
+    return plan.cx + math.cos(a) * plan.rx, plan.cy + math.sin(a) * plan.ry
+end
+for _, plan in ipairs(arcPlans) do
+    local pieces = 40
+    for i = 0, pieces - 1 do
+        local ax, ay = arcPoint(plan, i / pieces)
+        local bx, by = arcPoint(plan, (i + 1) / pieces)
+        local tail = math.abs((i / pieces) - 0.5) * 2
+        segment(space, ax, ay, bx, by, 1, T.bright, plan.fade + (1 - plan.fade) * 0.75 * tail, 4)
+    end
+    local head = mover(space, 6)
+    local headDot = dot(head, 0, 0, 3, T.bright, 0, 6)
+    local headGlow = softGlow(head, 0, 0, 24, T.bright, 0.22, 5, 5)
+    local tailDots = {}
+    for k = 1, 9 do
+        tailDots[k] = dot(space, 0, 0, k < 4 and 2 or 1, T.bright, 1, 5)
+    end
+    table.insert(arcs, {plan = plan, head = head, headDot = headDot, headGlow = headGlow, tail = tailDots,
+        t = sky:NextNumber(0, 1), speed = sky:NextNumber(0.012, 0.03)})
+end
 
-local function ghostButton(x, w, body)
-    local b = press(main, x, 346, w, runH)
-    b.BackgroundColor3 = T.ink
-    b.BackgroundTransparency = 0.42
-    b.ZIndex = 12
-    round(b, 27)
-    local r = ring(b, T.pale, 0.72)
-    local t = write(b, body, 0, 0, w, runH, 12, T.pale, "semi", Enum.TextXAlignment.Center)
-    t.ZIndex = 13
+-- ---------------------------------------------------------------- star field
+local twinklers = {}
+local function star(x, y, size, transparency, z)
+    local s = dot(space, x, y, size, T.bright, transparency, z or 7)
+    if #twinklers < 320 then
+        table.insert(twinklers, {object = s, base = transparency, phase = sky:NextNumber(0, 6.3)})
+    end
+    return s
+end
+local function glint(x, y, length, transparency)
+    segment(space, x - length / 2, y, x + length / 2, y, 1, T.bright, transparency, 8)
+    segment(space, x, y - length / 2, x, y + length / 2, 1, T.bright, transparency, 8)
+end
+
+-- loose background, with a faint web between near neighbours
+local loose = {}
+for _ = 1, 300 do
+    local x = sky:NextInteger(-20, PW + 20)
+    local y = sky:NextInteger(-20, PH + 20)
+    local reach = math.sqrt((x - CX) ^ 2 + ((y - CY) * 1.5) ^ 2)
+    local near = math.clamp(1 - reach / 560, 0, 1)
+    star(x, y, sky:NextNumber() < 0.1 and 2 or 1, 0.86 - 0.36 * near)
+    loose[#loose + 1] = {x = x, y = y}
+end
+for _ = 1, 80 do
+    local a = loose[sky:NextInteger(1, #loose)]
+    local best, bestD = nil, 1e9
+    for _, b in ipairs(loose) do
+        if b ~= a then
+            local d = (a.x - b.x) ^ 2 + (a.y - b.y) ^ 2
+            if d < bestD then best, bestD = b, d end
+        end
+    end
+    if best and bestD < 55 * 55 then
+        segment(space, a.x, a.y, best.x, best.y, 1, T.bright, 0.95, 5)
+    end
+end
+
+-- ---------------------------------------------------------------- clusters
+local catalogue = {
+    {name = CONFIG.game, nodes = 418, x = 712, y = 318, featured = true,
+     headline = CONFIG.headline, blurb = CONFIG.blurb, players = 22, build = "just now"},
+    {name = "Rift Runners", nodes = 264, x = 452, y = 156,
+     headline = "Run the rooftops", blurb = "Momentum, vault chains and a clean route line.", players = 9, build = "2d ago"},
+    {name = "Night Market", nodes = 96, x = 236, y = 196,
+     headline = "Trade after dark", blurb = "Stall watch, price history and quiet alerts.", players = 14, build = "6h ago"},
+    {name = "Driftline", nodes = 148, x = 238, y = 446,
+     headline = "Hold the drift", blurb = "Line assist, throttle shaping and ghost laps.", players = 31, build = "1d ago"},
+    {name = "Deep Harbour", nodes = 72, x = 584, y = 500,
+     headline = "Stay above water", blurb = "Tide timers, salvage routes and shelter calls.", players = 6, build = "4d ago"},
+    {name = "Paper Tower", nodes = 203, x = 790, y = 150,
+     headline = "Climb forever", blurb = "Checkpoint memory, jump timing and skip paths.", players = 18, build = "9h ago"},
+}
+
+local clusters = {}
+for index, entry in ipairs(catalogue) do
+    local pack = {entry = entry, threads = {}}
+    local seed = Random.new(1200 + index * 97)
+    local spread = entry.featured and 80 or 62
+    local count = entry.featured and 92 or 64
+
+    pack.glow = softGlow(space, entry.x, entry.y, spread * 2.8, T.bright, 0.11, 8, 6)
+    glowTo(pack.glow, 0)
+
+    local points = {}
+    for i = 1, count do
+        -- three samples pulls the scatter toward the middle, like a real clump
+        local ox = (seed:NextNumber() + seed:NextNumber() + seed:NextNumber() - 1.5) * spread
+        local oy = (seed:NextNumber() + seed:NextNumber() + seed:NextNumber() - 1.5) * spread * 0.8
+        local px, py = entry.x + ox, entry.y + oy
+        local tight = 1 - math.clamp(math.sqrt(ox * ox + oy * oy) / spread, 0, 1)
+        local size = (i <= 3) and 3 or ((seed:NextNumber() < 0.28) and 2 or 1)
+        star(px, py, (i <= 3) and 2 or size, 0.78 - 0.66 * tight, 8)
+        if i <= 3 then
+            glint(px, py, 9, 0.72)
+            softGlow(space, px, py, 12, T.bright, 0.3, 4, 7)
+        end
+        points[i] = {x = px, y = py}
+    end
+
+    -- each star reaches for its nearest neighbour, some for a second
+    local seen = {}
+    local function link(i, j, d)
+        local key = math.min(i, j) * 1000 + math.max(i, j)
+        if seen[key] then return end
+        seen[key] = true
+        local a, b = points[i], points[j]
+        local fade = 0.82 + 0.13 * math.clamp(d / spread, 0, 1)
+        table.insert(pack.threads, {object = segment(space, a.x, a.y, b.x, b.y, 1, T.bright, fade, 7), base = fade})
+    end
+    for i, a in ipairs(points) do
+        local first, second, d1, d2 = nil, nil, 1e9, 1e9
+        for j, b in ipairs(points) do
+            if j ~= i then
+                local d = (a.x - b.x) ^ 2 + (a.y - b.y) ^ 2
+                if d < d1 then second, d2 = first, d1 first, d1 = j, d
+                elseif d < d2 then second, d2 = j, d end
+            end
+        end
+        if first then link(i, first, math.sqrt(d1)) end
+        if second and seed:NextNumber() < 0.4 then link(i, second, math.sqrt(d2)) end
+    end
+
+    -- label, set off above the clump the way a chart labels a region
+    local labelY = entry.y - spread - 26
+    local title = write(space, entry.name, entry.x - 90, labelY, 180, 14, 10.5, T.text, "semi",
+        Enum.TextXAlignment.Center)
+    title.ZIndex = 12
+    local countLabel = write(space, entry.nodes .. " nodes", entry.x - 90, labelY + 13, 180, 12, 8, T.faint, "mono",
+        Enum.TextXAlignment.Center)
+    countLabel.ZIndex = 12
+    local leader = segment(space, entry.x, labelY + 26, entry.x, entry.y - spread * 0.55, 1, T.edge, 0.6, 11)
+
+    local hit = press(space, entry.x - 92, labelY, 184, (entry.y + spread) - labelY)
+    hit.ZIndex = 14
+
+    pack.title, pack.count, pack.leader, pack.hit = title, countLabel, leader, hit
+    clusters[index] = pack
+end
+
+-- ---------------------------------------------------------------- the core
+local disc = make("Frame", space, {
+    AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(CX, CY),
+    Size = UDim2.fromOffset(0, 0), BackgroundTransparency = 1,
+    Rotation = -6, ZIndex = 18,
+})
+local discScale = make("UIScale", disc, {Scale = 1})
+
+-- heat bleeding off the disc
+local outerGlow = softGlow(disc, 0, 0, 480, T.ember, 0.26, 14, 18)
+local innerGlow = softGlow(disc, 0, 0, 220, Color3.fromRGB(255, 198, 132), 0.42, 10, 18)
+
+-- arcs of an ellipse; the side turning toward us burns brighter
+local ringParts = {}
+local function ellipse(rx, ry, thick, colour, alpha, z, pieces, frontOnly)
+    for i = 0, pieces - 1 do
+        local a1 = (i / pieces) * math.pi * 2
+        local a2 = ((i + 1) / pieces) * math.pi * 2
+        local mid = (a1 + a2) / 2
+        if not frontOnly or math.sin(mid) > 0 then
+            local away = 0.5 + 0.5 * math.cos(mid)
+            local a = alpha + (1 - alpha) * 0.42 * away
+            local piece = segment(disc,
+                math.cos(a1) * rx, math.sin(a1) * ry,
+                math.cos(a2) * rx, math.sin(a2) * ry,
+                thick, colour, a, z)
+            table.insert(ringParts, {object = piece, base = a, phase = mid * 3 + rx})
+        end
+    end
+end
+
+-- the lensed light, wrapped round the shadow
+local photon = {T.hot, T.hot, Color3.fromRGB(255, 206, 150), T.ember, T.ember,
+    T.ember, T.emberD, T.emberD, T.emberD}
+for i = 0, 8 do
+    local rx = 44 + i * 5.4
+    ellipse(rx, rx * 0.94, i < 2 and 2 or 1, photon[i + 1], 0.04 + i * 0.095, 19, 40, false)
+end
+
+-- the disc itself, nearly edge-on
+local flat = {{120, 13, 0.32}, {152, 16, 0.52}, {192, 20, 0.7}}
+for _, f in ipairs(flat) do ellipse(f[1], f[2], 1, T.ember, f[3], 19, 44, false) end
+
+-- the long anamorphic smear and hair
+local function streak(w, h, colour, alpha, z, keys)
+    local s = pane(disc, 0, 0, w, h, colour, alpha)
+    s.AnchorPoint = Vector2.new(0.5, 0.5)
+    s.Position = UDim2.fromOffset(0, 0)
+    s.ZIndex = z
+    make("UICorner", s, {CornerRadius = UDim.new(1, 0)})
+    local seq = {}
+    for i, k in ipairs(keys) do seq[i] = NumberSequenceKeypoint.new(k[1], k[2]) end
+    make("UIGradient", s, {Transparency = NumberSequence.new(seq)})
+    return s
+end
+local flareWide = streak(780, 26, T.ember, 0.55, 20, {{0, 1}, {0.3, 0.8}, {0.5, 0.45}, {0.7, 0.8}, {1, 1}})
+local flareHair = streak(940, 1, T.bright, 0.35, 20, {{0, 1}, {0.25, 0.8}, {0.5, 0.2}, {0.75, 0.8}, {1, 1}})
+
+-- the shadow
+dot(disc, 0, 0, 80, T.void, 0, 21)
+
+-- near side of the disc, crossing in front of the shadow
+for _, f in ipairs(flat) do ellipse(f[1], f[2], 1, T.ember, f[3], 22, 44, true) end
+-- a hard bright lip right at the edge of the shadow
+ellipse(41, 40, 1, T.hot, 0.3, 22, 40, false)
+
+local flareSoft = streak(540, 9, T.hot, 0.35, 23, {{0, 1}, {0.28, 0.7}, {0.45, 0.05}, {0.62, 0.55}, {1, 1}})
+local flareHot = streak(420, 2, T.bright, 0, 24, {{0, 1}, {0.3, 0.5}, {0.44, 0}, {0.56, 0.25}, {0.76, 0.75}, {1, 1}})
+-- where the disc swings toward us it beams
+local beam = softGlow(disc, -36, 0, 52, T.hot, 0.75, 7, 24)
+
+-- embers thrown off the disc
+local embers = {}
+for i = 1, 44 do
+    local e = dot(disc, 0, 0, sky:NextNumber() < 0.2 and 2 or 1, T.hot, 0.4, 23)
+    embers[i] = {object = e, angle = sky:NextNumber(0, math.pi * 2), spin = sky:NextNumber(0.9, 1.9),
+        rx = sky:NextNumber(62, 190), squash = sky:NextNumber(0.1, 0.16)}
+end
+
+-- brand seat, directly under the core
+local seat = press(sheet, CX - 34, CY + 92, 68, 22)
+seat.BackgroundColor3 = T.raised
+seat.BackgroundTransparency = 0.3
+seat.ZIndex = 30
+round(seat, 11)
+local seatRing = ring(seat, T.hair, 0.35)
+local seatText = write(seat, CONFIG.brand, 0, 0, 68, 22, 10, T.dim, "semi", Enum.TextXAlignment.Center)
+seatText.ZIndex = 31
+
+-- ======================================================================
+-- chrome
+-- ======================================================================
+local identName = write(sheet, CONFIG.brand, 22, 16, 180, 14, 11, T.text, "semi")
+identName.ZIndex = 30
+local identSub = write(sheet, string.lower(CONFIG.game) .. "  ·  60 fps", 22, 30, 240, 12, 8, T.faint, "mono")
+identSub.ZIndex = 30
+
+local backChip = press(sheet, 20, 14, 112, 24)
+backChip.BackgroundColor3 = T.raised
+backChip.BackgroundTransparency = 0.35
+backChip.ZIndex = 31
+backChip.Visible = false
+round(backChip, 5)
+local backRing = ring(backChip, T.hair, 0.3)
+local backText = write(backChip, "← universe", 12, 0, 94, 24, 9.5, T.dim, "mono")
+backText.ZIndex = 32
+
+local function smallPill(label, x, w)
+    local b = press(sheet, x, 16, w, 22)
+    b.BackgroundColor3 = T.raised
+    b.BackgroundTransparency = 0.35
+    b.ZIndex = 30
+    round(b, 11)
+    local r = ring(b, T.hair, 0.35)
+    local t = write(b, label, 0, 0, w, 22, 9.5, T.dim, "ui", Enum.TextXAlignment.Center)
+    t.ZIndex = 31
     on(b.MouseEnter, function()
-        glide(b, 0.16, {BackgroundTransparency = 0.18})
-        glide(r, 0.16, {Transparency = 0.35})
-        glide(t, 0.16, {TextColor3 = T.white})
+        glide(b, 0.14, {BackgroundTransparency = 0.1})
+        glide(t, 0.14, {TextColor3 = T.text})
+        glide(r, 0.14, {Transparency = 0, Color = T.edge})
     end)
     on(b.MouseLeave, function()
-        glide(b, 0.2, {BackgroundTransparency = 0.42})
-        glide(r, 0.2, {Transparency = 0.72})
-        glide(t, 0.2, {TextColor3 = T.pale})
+        glide(b, 0.18, {BackgroundTransparency = 0.35})
+        glide(t, 0.18, {TextColor3 = T.dim})
+        glide(r, 0.18, {Transparency = 0.35, Color = T.hair})
     end)
     return b, t
 end
-local copyButton, copyLabel = ghostButton(276, 152, "Copy loader")
-local discordButton, discordLabel = ghostButton(440, 54, "✈")
-discordLabel.TextSize = 16
+local homePill = smallPill("Home", PW / 2 - 29, 58)
+local pagesPill = smallPill("Pages", PW - 82, 62)
 
-on(copyButton.Activated, function()
-    Key.copy('loadstring(game:HttpGet("https://hazel.gg/loader"))()')
-    copyLabel.Text = "Copied"
-    task.delay(1.2, function() if copyLabel.Parent then copyLabel.Text = "Copy loader" end end)
-end)
-on(discordButton.Activated, function()
-    Key.copy("https://discord.gg/hazel")
-    discordLabel.Text = "✓"
-    task.delay(1.2, function() if discordLabel.Parent then discordLabel.Text = "✈" end end)
-end)
+-- bottom tools
+local toolRow = pane(sheet, PW / 2 - 62, PH - 44, 124, 26, T.void, 1)
+toolRow.ZIndex = 30
+local function tool(glyph, slot, action)
+    local b = press(toolRow, slot * 32, 0, 26, 26)
+    b.BackgroundColor3 = T.raised
+    b.BackgroundTransparency = 0.45
+    b.ZIndex = 30
+    round(b, 6)
+    local r = ring(b, T.hair, 0.4)
+    local t = write(b, glyph, 0, 0, 26, 26, 11, T.dim, "mono", Enum.TextXAlignment.Center)
+    t.ZIndex = 31
+    on(b.MouseEnter, function()
+        glide(b, 0.13, {BackgroundTransparency = 0.15})
+        glide(t, 0.13, {TextColor3 = T.text})
+        glide(r, 0.13, {Transparency = 0})
+    end)
+    on(b.MouseLeave, function()
+        glide(b, 0.17, {BackgroundTransparency = 0.45})
+        glide(t, 0.17, {TextColor3 = T.dim})
+        glide(r, 0.17, {Transparency = 0.4})
+    end)
+    on(b.Activated, function() if action then action() end end)
+    return b
+end
 
--- --- progress pill, replaces the run row while loading
-local loadPill = pane(main, 52, 346, 442, runH, T.ink, 0.25)
-loadPill.ZIndex = 16
-loadPill.Visible = false
-loadPill.ClipsDescendants = true
-round(loadPill, 27)
-ring(loadPill, T.hazel, 0.5)
-local loadTitle = write(loadPill, "Checking cache", 26, 8, 300, 18, 12, T.white, "semi")
-loadTitle.ZIndex = 17
-local loadPercent = write(loadPill, "0%", 0, 8, 416, 18, 12, T.hazel, "bold", Enum.TextXAlignment.Right)
-loadPercent.ZIndex = 17
-local loadTrack = pane(loadPill, 26, 32, 390, 5, T.raised, 0.2)
-loadTrack.ZIndex = 17
-round(loadTrack, 3)
-local loadFill = pane(loadTrack, 0, 0, 0, 5, T.hazel)
-loadFill.Size = UDim2.new(0, 0, 1, 0)
-loadFill.ZIndex = 18
-round(loadFill, 3)
-make("UIGradient", loadFill, {Color = ColorSequence.new(T.hazelDeep, T.hazel)})
-local loadBead = pane(loadTrack, -6, -3, 11, 11, T.white)
-loadBead.ZIndex = 19
-round(loadBead, 6)
-
--- --- configs panel, deliberately empty
-local panelX, panelY, panelW, panelH = 604, 120, 288, 274
-local configPanel = pane(main, panelX, panelY, panelW, panelH, T.ink, 0.34)
-configPanel.ZIndex = 12
-round(configPanel, 20)
-ring(configPanel, T.pale, 0.84)
-make("UIGradient", configPanel, {
-    Rotation = 120,
+-- ======================================================================
+-- detail: the still, and the panel
+-- ======================================================================
+local previewW, previewH = 392, 210
+local previewX, previewY = 52, 318
+local preview = make("CanvasGroup", sheet, {
+    Position = UDim2.fromOffset(previewX, previewY), Size = UDim2.fromOffset(previewW, previewH),
+    BackgroundColor3 = T.pit, BorderSizePixel = 0, GroupTransparency = 1,
+    ZIndex = 34, Visible = false,
+})
+round(preview, 4)
+local previewLayer, previewDrift = mountHero(preview, previewW + 40, previewH + 40, 35)
+previewLayer.Position = UDim2.fromOffset(-20, -20)
+local previewShade = pane(preview, 0, 0, previewW, previewH, T.void, 0.2)
+previewShade.ZIndex = 48
+make("UIGradient", previewShade, {
+    Rotation = 90,
     Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.28),
-        NumberSequenceKeypoint.new(1, 0.44),
+        NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.6, 0.85),
+        NumberSequenceKeypoint.new(1, 0.35),
     }),
 })
-write(configPanel, "Configs", 22, 18, 160, 26, 17, T.white, "display").ZIndex = 13
-write(configPanel, "shared presets", 23, 40, 180, 16, 10, T.mist, "light").ZIndex = 13
-pane(configPanel, 22, 66, panelW - 44, 1, T.pale, 0.86).ZIndex = 13
 
-local emptyRing = pane(configPanel, panelW / 2 - 27, 104, 54, 54, T.hazel, 0.9)
-emptyRing.ZIndex = 13
-round(emptyRing, 27)
-ring(emptyRing, T.hazel, 0.6)
-local emptyMark = write(emptyRing, "✧", 0, 0, 54, 54, 20, T.hazel, "body", Enum.TextXAlignment.Center)
-emptyMark.ZIndex = 14
-local emptyScale = make("UIScale", emptyRing, {Scale = 1})
-write(configPanel, "No configs yet", 0, 170, panelW, 20, 13, T.pale, "semi", Enum.TextXAlignment.Center).ZIndex = 13
-local emptyNote = make("TextLabel", configPanel, {
-    Position = UDim2.fromOffset(34, 192), Size = UDim2.fromOffset(panelW - 68, 34),
-    BackgroundTransparency = 1, Text = "Anything you save will show up here.",
-    TextSize = 11, TextColor3 = T.mist, TextWrapped = true,
-    TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Top,
-    ZIndex = 13,
-})
-applyFont(emptyNote, "light")
+-- plate metadata, like a render slate
+local plateMeta = pane(sheet, previewX, previewY + previewH + 14, previewW, 12, T.void, 1)
+plateMeta.ZIndex = 49
+plateMeta.Visible = false
+local plateLeft = write(plateMeta, spaced("PLATE 01") .. "    " .. string.lower(CONFIG.game), 0, 0, previewW, 12, 7.5, T.faint, "mono")
+plateLeft.ZIndex = 49
+local plateRight = write(plateMeta, "880 × 470", 0, 0, previewW, 12, 7.5, T.faint, "mono", Enum.TextXAlignment.Right)
+plateRight.ZIndex = 49
 
--- --- carousel
-write(main, "More in the universe", 52, 412, 300, 20, 12, T.pale, "semi").ZIndex = 12
-local shelf = make("ScrollingFrame", main, {
-    Position = UDim2.fromOffset(44, 438), Size = UDim2.fromOffset(PW - 88, 118),
-    BackgroundTransparency = 1, BorderSizePixel = 0,
-    CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.X,
-    ScrollingDirection = Enum.ScrollingDirection.X,
-    ScrollBarThickness = 3, ScrollBarImageColor3 = T.pale,
-    ScrollBarImageTransparency = 0.7, ZIndex = 12, ClipsDescendants = true,
-})
-make("UIListLayout", shelf, {
-    FillDirection = Enum.FillDirection.Horizontal,
-    SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 14),
-})
-make("UIPadding", shelf, {PaddingLeft = UDim.new(0, 8), PaddingTop = UDim.new(0, 4)})
-
-local shelfGames = {
-    {name = "Rift Runners", kind = "Parkour", a = Color3.fromRGB(126, 196, 236), b = Color3.fromRGB(78, 118, 170)},
-    {name = "Night Market", kind = "Trading", a = Color3.fromRGB(226, 142, 186), b = Color3.fromRGB(104, 70, 150)},
-    {name = "Driftline",    kind = "Racing",  a = Color3.fromRGB(246, 168, 110), b = Color3.fromRGB(160, 74, 70)},
-    {name = "Deep Harbour", kind = "Survival",a = Color3.fromRGB(120, 212, 206), b = Color3.fromRGB(44, 96, 126)},
-    {name = "Paper Tower",  kind = "Obby",    a = Color3.fromRGB(240, 214, 140), b = Color3.fromRGB(152, 126, 78)},
-    {name = "Soft Reset",   kind = "Puzzle",  a = Color3.fromRGB(162, 206, 150), b = Color3.fromRGB(70, 110, 96)},
-    {name = "Chrome Alley", kind = "Roleplay",a = Color3.fromRGB(190, 196, 220), b = Color3.fromRGB(86, 92, 124)},
-}
-local shelfCards = {}
-for index, entry in ipairs(shelfGames) do
-    local cardWidth, cardHeight = 164, 104
-    local holder = press(shelf, 0, 0, cardWidth, cardHeight)
-    holder.Size = UDim2.fromOffset(cardWidth, cardHeight)
-    holder.LayoutOrder = index
-    holder.ClipsDescendants = true
-    holder.BackgroundColor3 = T.slate
-    holder.ZIndex = 12
-    round(holder, 16)
-    local holderRing = ring(holder, T.pale, 0.84)
-    local art = pane(holder, 0, 0, cardWidth, cardHeight, entry.a)
-    art.ZIndex = 12
-    make("UIGradient", art, {Rotation = 118, Color = ColorSequence.new(entry.a, entry.b)})
-    local artRng = Random.new(index * 4211)
-    for shard = 1, 5 do
-        local s = pane(art, artRng:NextInteger(-20, cardWidth), artRng:NextInteger(20, cardHeight),
-            artRng:NextInteger(26, 58), artRng:NextInteger(20, 48), T.white, 0.82)
-        s.Rotation = artRng:NextInteger(-28, 28)
-        s.ZIndex = 12
-        round(s, 5)
-    end
-    local veilCard = pane(holder, 0, 0, cardWidth, cardHeight, T.ink, 0)
-    veilCard.ZIndex = 13
-    make("UIGradient", veilCard, {
-        Rotation = 90,
-        Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.95),
-            NumberSequenceKeypoint.new(0.55, 0.6),
-            NumberSequenceKeypoint.new(1, 0.12),
-        }),
-    })
-    write(holder, string.upper(entry.kind), 14, 12, 130, 14, 8, T.pale, "bold").ZIndex = 14
-    local nameLabel = write(holder, entry.name, 14, cardHeight - 32, cardWidth - 28, 18, 13, T.white, "semi")
-    nameLabel.ZIndex = 14
-    local lift = make("UIScale", holder, {Scale = 1})
-    on(holder.MouseEnter, function()
-        glide(lift, 0.18, {Scale = 1.06})
-        glide(holderRing, 0.18, {Transparency = 0.3, Color = T.hazel})
-    end)
-    on(holder.MouseLeave, function()
-        glide(lift, 0.22, {Scale = 1})
-        glide(holderRing, 0.22, {Transparency = 0.84, Color = T.pale})
-    end)
-    shelfCards[index] = {object = holder, lift = lift}
+local brackets = {}
+local function bracket(x, y, ax, ay)
+    local a = pane(sheet, x, y, 20, 1, T.ember, 0.2)
+    a.AnchorPoint = Vector2.new(ax, ay)
+    a.Position = UDim2.fromOffset(x, y)
+    a.ZIndex = 49
+    a.Visible = false
+    local b = pane(sheet, x, y, 1, 20, T.ember, 0.2)
+    b.AnchorPoint = Vector2.new(ax, ay)
+    b.Position = UDim2.fromOffset(x, y)
+    b.ZIndex = 49
+    b.Visible = false
+    table.insert(brackets, {a = a, b = b, x = x, y = y, ax = ax, ay = ay})
 end
+bracket(previewX - 8, previewY - 8, 0, 0)
+bracket(previewX + previewW + 8, previewY - 8, 1, 0)
+bracket(previewX - 8, previewY + previewH + 8, 0, 1)
+bracket(previewX + previewW + 8, previewY + previewH + 8, 1, 1)
+
+local panelW, panelH = 330, 440
+local panelX, panelY = PW - panelW - 20, 82
+local panel = pane(sheet, panelX, panelY, panelW, panelH, T.pit, 0.08)
+panel.ZIndex = 40
+panel.Visible = false
+round(panel, 6)
+local panelRing = ring(panel, T.hair, 0.12)
+local PAD = 18
+local inner = panelW - PAD * 2
+
+local function panelRule(y)
+    local r = pane(panel, PAD, y, inner, 1, T.hair)
+    r.ZIndex = 41
+    return r
+end
+
+write(panel, spaced("GAME"), PAD, 14, 120, 12, 8, T.faint, "mono").ZIndex = 41
+local panelClose = press(panel, panelW - PAD - 18, 10, 18, 18)
+panelClose.ZIndex = 42
+local panelCloseMark = write(panelClose, "×", 0, 0, 18, 18, 12, T.faint, "mono", Enum.TextXAlignment.Center)
+panelCloseMark.ZIndex = 43
+on(panelClose.MouseEnter, function() glide(panelCloseMark, 0.12, {TextColor3 = T.text}) end)
+on(panelClose.MouseLeave, function() glide(panelCloseMark, 0.16, {TextColor3 = T.faint}) end)
+panelRule(34)
+
+local panelEyebrow = write(panel, "", PAD, 44, inner - 70, 14, 8.5, T.ember, "mono")
+panelEyebrow.ZIndex = 41
+local livePip = dot(panel, panelW - PAD - 44, 51, 5, T.good, 0, 41)
+local liveWord = write(panel, "LIVE", panelW - PAD - 36, 44, 40, 14, 8.5, T.good, "mono")
+liveWord.ZIndex = 41
+
+local panelTitle = write(panel, "", PAD, 62, inner, 26, 18, T.text, "semi")
+panelTitle.ZIndex = 41
+panelTitle.TextTruncate = Enum.TextTruncate.AtEnd
+local panelStamp = write(panel, "", PAD, 86, inner, 14, 8.5, T.faint, "mono")
+panelStamp.ZIndex = 41
+
+panelRule(108)
+local statY = 118
+local statW = math.floor(inner / 3)
+local function statBlock(slot, caption)
+    local x = PAD + slot * statW
+    write(panel, spaced(caption), x, statY, statW, 12, 7.5, T.faint, "mono").ZIndex = 41
+    local v = write(panel, "—", x, statY + 14, statW, 16, 12, T.text, "mono")
+    v.ZIndex = 41
+    if slot > 0 then
+        local d = pane(panel, x - 8, statY + 1, 1, 28, T.hair)
+        d.ZIndex = 41
+    end
+    return v
+end
+local statPlayers = statBlock(0, "ONLINE")
+local statNodes = statBlock(1, "NODES")
+local statBuild = statBlock(2, "BUILD")
+
+panelRule(162)
+local panelBlurb = make("TextLabel", panel, {
+    Position = UDim2.fromOffset(PAD, 172), Size = UDim2.fromOffset(inner, 46),
+    BackgroundTransparency = 1, Text = "", TextSize = 10.5, TextColor3 = T.dim,
+    TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 41,
+})
+applyFont(panelBlurb, "ui")
+
+panelRule(226)
+write(panel, spaced("CONFIGS"), PAD, 236, 140, 12, 8, T.faint, "mono").ZIndex = 41
+local configCount = write(panel, "0", 0, 236, panelW - PAD, 12, 8, T.faint, "mono", Enum.TextXAlignment.Right)
+configCount.ZIndex = 41
+local emptyBox = pane(panel, PAD, 256, inner, 52, T.raised, 0.6)
+emptyBox.ZIndex = 41
+round(emptyBox, 5)
+ring(emptyBox, T.hair, 0.4)
+local emptyWord = write(emptyBox, "none saved", 0, 0, inner, 52, 9.5, T.faint, "mono", Enum.TextXAlignment.Center)
+emptyWord.ZIndex = 42
+
+panelRule(326)
+
+-- run
+local runY = 340
+local run = press(panel, PAD, runY, inner, 40)
+run.BackgroundColor3 = T.ember
+run.ZIndex = 41
+run.ClipsDescendants = true
+round(run, 5)
+local runScale = make("UIScale", run, {Scale = 1})
+local runSheen = pane(run, -70, -12, 34, 64, T.bright, 0.76)
+runSheen.Rotation = 14
+runSheen.ZIndex = 41
+local runText = write(run, spaced("RUN HAZEL"), 0, 0, inner, 40, 9.5,
+    Color3.fromRGB(30, 18, 6), "monoMid", Enum.TextXAlignment.Center)
+runText.ZIndex = 43
+local runGlow = pane(panel, PAD - 8, runY - 6, inner + 16, 52, T.ember, 0.86)
+runGlow.ZIndex = 40
+round(runGlow, 10)
+on(run.MouseEnter, function()
+    glide(runScale, 0.14, {Scale = 1.015})
+    glide(runGlow, 0.14, {BackgroundTransparency = 0.7})
+end)
+on(run.MouseLeave, function()
+    glide(runScale, 0.18, {Scale = 1})
+    glide(runGlow, 0.18, {BackgroundTransparency = 0.86})
+end)
+
+local function ghost(x, w, label, action)
+    local b = press(panel, x, runY + 48, w, 32)
+    b.BackgroundColor3 = T.raised
+    b.BackgroundTransparency = 0.45
+    b.ZIndex = 41
+    round(b, 5)
+    local r = ring(b, T.hair, 0.3)
+    local t = write(b, spaced(label), 0, 0, w, 32, 8, T.dim, "mono", Enum.TextXAlignment.Center)
+    t.ZIndex = 42
+    on(b.MouseEnter, function()
+        glide(b, 0.14, {BackgroundTransparency = 0.2})
+        glide(r, 0.14, {Transparency = 0, Color = T.edge})
+        glide(t, 0.14, {TextColor3 = T.text})
+    end)
+    on(b.MouseLeave, function()
+        glide(b, 0.18, {BackgroundTransparency = 0.45})
+        glide(r, 0.18, {Transparency = 0.3, Color = T.hair})
+        glide(t, 0.18, {TextColor3 = T.dim})
+    end)
+    on(b.Activated, function() if action then action(t) end end)
+    return b, t
+end
+local halfW = math.floor((inner - 8) / 2)
+ghost(PAD, halfW, "COPY LOADER", function(t)
+    Key.copy(CONFIG.loaderText)
+    t.Text = spaced("COPIED")
+    task.delay(1.2, function() if t.Parent then t.Text = spaced("COPY LOADER") end end)
+end)
+ghost(PAD + halfW + 8, halfW, "DISCORD", function(t)
+    Key.copy(CONFIG.discordUrl)
+    t.Text = spaced("COPIED")
+    task.delay(1.2, function() if t.Parent then t.Text = spaced("DISCORD") end end)
+end)
+
+-- loading strip, takes the run button's place
+local strip = pane(panel, PAD, runY, inner, 40, T.raised, 0.25)
+strip.ZIndex = 45
+strip.Visible = false
+strip.ClipsDescendants = true
+round(strip, 5)
+ring(strip, T.ember, 0.4)
+local stripWord = write(strip, "checking cache", 14, 6, inner - 70, 14, 9.5, T.text, "mono")
+stripWord.ZIndex = 46
+local stripPct = write(strip, "0%", 0, 6, inner - 14, 14, 9.5, T.ember, "monoMid", Enum.TextXAlignment.Right)
+stripPct.ZIndex = 46
+local stripTrack = pane(strip, 14, 27, inner - 28, 2, T.hair)
+stripTrack.ZIndex = 46
+local stripFill = pane(stripTrack, 0, 0, 0, 2, T.ember)
+stripFill.Size = UDim2.new(0, 0, 1, 0)
+stripFill.ZIndex = 47
+local stripBead = dot(stripTrack, 0, 1, 7, T.hot, 0.05, 48)
+
+-- ======================================================================
+-- selection
+-- ======================================================================
+local selected = nil
+local zoom = 1
+local labelsOn = true
+local launching = false
+local leaving = false
+
+local function spaceTo(scale, px, py, tx, ty, duration)
+    glide(spaceScale, duration or 0.8, {Scale = scale})
+    glide(space, duration or 0.8, {
+        Position = UDim2.fromOffset(tx - px * scale, ty - py * scale),
+    })
+end
+
+local function closeDetail()
+    if not selected then return end
+    local pack = clusters[selected]
+    selected = nil
+    glide(panel, 0.3, {Position = UDim2.fromOffset(panelX + 26, panelY), BackgroundTransparency = 1})
+    glide(panelRing, 0.3, {Transparency = 1})
+    glide(preview, 0.3, {GroupTransparency = 1})
+    glide(plateLeft, 0.25, {TextTransparency = 1})
+    glide(plateRight, 0.25, {TextTransparency = 1})
+    for _, b in ipairs(brackets) do
+        glide(b.a, 0.25, {BackgroundTransparency = 1})
+        glide(b.b, 0.25, {BackgroundTransparency = 1})
+    end
+    glowTo(pack.glow, 0, 0.4)
+    glide(pack.title, 0.3, {TextColor3 = T.text})
+    for _, other in ipairs(clusters) do
+        glide(other.title, 0.4, {TextTransparency = labelsOn and 0 or 1})
+        glide(other.count, 0.4, {TextTransparency = labelsOn and 0 or 1})
+    end
+    seat.Visible = true
+    glide(seat, 0.4, {BackgroundTransparency = 0.3})
+    glide(seatText, 0.4, {TextTransparency = 0})
+    glide(seatRing, 0.4, {Transparency = 0.35})
+    glide(backChip, 0.25, {BackgroundTransparency = 1})
+    glide(backText, 0.25, {TextTransparency = 1})
+    glide(identName, 0.35, {TextTransparency = 0})
+    glide(identSub, 0.35, {TextTransparency = 0})
+    spaceTo(1, 0, 0, 0, 0, 0.9)
+    task.delay(0.32, function()
+        if selected then return end
+        panel.Visible = false
+        preview.Visible = false
+        plateMeta.Visible = false
+        backChip.Visible = false
+        for _, b in ipairs(brackets) do b.a.Visible = false b.b.Visible = false end
+    end)
+end
+
+local function openDetail(index)
+    if selected == index then return end
+    local pack = clusters[index]
+    local entry = pack.entry
+    if selected then
+        local old = clusters[selected]
+        glowTo(old.glow, 0, 0.4)
+        glide(old.title, 0.3, {TextColor3 = T.text})
+    end
+    selected = index
+    zoom = 1.26
+
+    panelEyebrow.Text = string.lower(entry.name)
+    panelTitle.Text = entry.headline
+    panelStamp.Text = "updated " .. entry.build
+    panelBlurb.Text = entry.blurb
+    statPlayers.Text = tostring(entry.players)
+    statNodes.Text = tostring(entry.nodes)
+    statBuild.Text = entry.build
+    runText.Text = spaced(entry.featured and "RUN HAZEL" or "NOT INSTALLED")
+    run.BackgroundTransparency = entry.featured and 0 or 0.72
+    runGlow.Visible = entry.featured
+
+    -- fly the clump up to the left
+    spaceTo(1.26, entry.x, entry.y, 320, 178, 0.9)
+    glowTo(pack.glow, 1, 0.6)
+    glide(pack.title, 0.3, {TextColor3 = T.ember, TextTransparency = 0})
+    glide(pack.count, 0.3, {TextTransparency = 0})
+    for i, other in ipairs(clusters) do
+        if i ~= index then
+            glide(other.title, 0.4, {TextTransparency = labelsOn and 0.72 or 1, TextColor3 = T.text})
+            glide(other.count, 0.4, {TextTransparency = labelsOn and 0.8 or 1})
+        end
+    end
+    glide(seat, 0.25, {BackgroundTransparency = 1})
+    glide(seatText, 0.25, {TextTransparency = 1})
+    glide(seatRing, 0.25, {Transparency = 1})
+    task.delay(0.26, function() if selected then seat.Visible = false end end)
+
+    identName.TextTransparency = 0
+    glide(identName, 0.25, {TextTransparency = 1})
+    glide(identSub, 0.25, {TextTransparency = 1})
+    backChip.Visible = true
+    backChip.BackgroundTransparency = 1
+    backText.TextTransparency = 1
+    glide(backChip, 0.35, {BackgroundTransparency = 0.35})
+    glide(backText, 0.35, {TextTransparency = 0})
+
+    -- panel in from the right
+    panel.Visible = true
+    panel.Position = UDim2.fromOffset(panelX + 26, panelY)
+    panel.BackgroundTransparency = 1
+    panelRing.Transparency = 1
+    glide(panel, 0.5, {Position = UDim2.fromOffset(panelX, panelY), BackgroundTransparency = 0.08})
+    glide(panelRing, 0.5, {Transparency = 0.12})
+
+    -- the still, with its brackets opening outward
+    preview.Visible = true
+    preview.Position = UDim2.fromOffset(previewX, previewY + 14)
+    glide(preview, 0.7, {GroupTransparency = 0, Position = UDim2.fromOffset(previewX, previewY)})
+    plateMeta.Visible = true
+    plateLeft.TextTransparency = 1
+    plateRight.TextTransparency = 1
+    task.delay(0.3, function()
+        glide(plateLeft, 0.5, {TextTransparency = 0})
+        glide(plateRight, 0.5, {TextTransparency = 0})
+    end)
+    for i, b in ipairs(brackets) do
+        b.a.Visible = true
+        b.b.Visible = true
+        local ox = (b.ax == 0) and -16 or 16
+        local oy = (b.ay == 0) and -16 or 16
+        b.a.Position = UDim2.fromOffset(b.x + ox, b.y + oy)
+        b.b.Position = UDim2.fromOffset(b.x + ox, b.y + oy)
+        b.a.BackgroundTransparency = 1
+        b.b.BackgroundTransparency = 1
+        task.delay(0.05 * i, function()
+            glide(b.a, 0.5, {Position = UDim2.fromOffset(b.x, b.y), BackgroundTransparency = 0.2})
+            glide(b.b, 0.5, {Position = UDim2.fromOffset(b.x, b.y), BackgroundTransparency = 0.2})
+        end)
+    end
+end
+
+for index, pack in ipairs(clusters) do
+    on(pack.hit.Activated, function() openDetail(index) end)
+    on(pack.hit.MouseEnter, function()
+        if selected == index then return end
+        glide(pack.title, 0.14, {TextColor3 = T.ember})
+        glowTo(pack.glow, 0.5, 0.25)
+        glide(pack.leader, 0.14, {BackgroundTransparency = 0.25})
+        for _, thread in ipairs(pack.threads) do
+            glide(thread.object, 0.2, {BackgroundTransparency = thread.base - 0.22})
+        end
+    end)
+    on(pack.hit.MouseLeave, function()
+        if selected == index then return end
+        glide(pack.title, 0.18, {TextColor3 = T.text})
+        glowTo(pack.glow, 0, 0.3)
+        glide(pack.leader, 0.18, {BackgroundTransparency = 0.6})
+        for _, thread in ipairs(pack.threads) do
+            glide(thread.object, 0.25, {BackgroundTransparency = thread.base})
+        end
+    end)
+end
+on(panelClose.Activated, closeDetail)
+on(backChip.Activated, closeDetail)
+on(homePill.Activated, closeDetail)
+on(pagesPill.Activated, function() openDetail(1) end)
+on(seat.Activated, function() openDetail(1) end)
+on(seat.MouseEnter, function()
+    glide(seat, 0.14, {BackgroundTransparency = 0.05})
+    glide(seatText, 0.14, {TextColor3 = T.text})
+    glide(seatRing, 0.14, {Transparency = 0, Color = T.ember})
+end)
+on(seat.MouseLeave, function()
+    glide(seat, 0.18, {BackgroundTransparency = 0.3})
+    glide(seatText, 0.18, {TextColor3 = T.dim})
+    glide(seatRing, 0.18, {Transparency = 0.35, Color = T.hair})
+end)
+
+-- tools
+local function applyZoom(value)
+    zoom = math.clamp(value, 0.7, 2.2)
+    if selected then
+        local entry = clusters[selected].entry
+        spaceTo(zoom, entry.x, entry.y, 320, 178, 0.4)
+    else
+        spaceTo(zoom, CX, CY, CX, CY, 0.4)
+    end
+end
+tool("−", 0, function() applyZoom(zoom - 0.2) end)
+tool("+", 1, function() applyZoom(zoom + 0.2) end)
+tool("↺", 2, function() zoom = 1 closeDetail() spaceTo(1, 0, 0, 0, 0, 0.7) end)
+tool("Aa", 3, function()
+    labelsOn = not labelsOn
+    for _, pack in ipairs(clusters) do
+        glide(pack.title, 0.25, {TextTransparency = labelsOn and 0 or 1})
+        glide(pack.count, 0.25, {TextTransparency = labelsOn and 0 or 1})
+        glide(pack.leader, 0.25, {BackgroundTransparency = labelsOn and 0.6 or 1})
+    end
+end)
 
 -- ======================================================================
 -- key gate
 -- ======================================================================
-local gate = pane(sheet, 0, 0, PW, PH, T.ink, 0.42)
-gate.ZIndex = 40
-
-local gateCardW, gateCardH = 404, 352
-local gateCard = make("Frame", gate, {
-    AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-    Size = UDim2.fromOffset(gateCardW, gateCardH),
-    BackgroundColor3 = T.deep, BackgroundTransparency = 0.12,
-    BorderSizePixel = 0, ZIndex = 42,
-})
-round(gateCard, 26)
-local gateRing = ring(gateCard, T.pale, 0.74)
-local gateScale = make("UIScale", gateCard, {Scale = 1})
-make("UIGradient", gateCard, {
-    Rotation = 120,
-    Color = ColorSequence.new(Color3.fromRGB(32, 37, 60), Color3.fromRGB(19, 22, 38)),
+local gate = pane(sheet, 0, 0, PW, PH, T.void, 0.42)
+gate.ZIndex = 60
+make("UIGradient", gate, {
+    Rotation = 90,
+    Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.6),
+        NumberSequenceKeypoint.new(0.45, 0.45),
+        NumberSequenceKeypoint.new(1, 0.1),
+    }),
 })
 
-local gateHalo = make("Frame", gate, {
-    AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-    Size = UDim2.fromOffset(gateCardW + 70, gateCardH + 70),
-    BackgroundColor3 = T.hazel, BackgroundTransparency = 0.93,
-    BorderSizePixel = 0, ZIndex = 41,
-})
-round(gateHalo, 44)
+local gateBlock = press(gate, 0, 0, PW, PH)
+gateBlock.ZIndex = 60
+local FY = 444
 
-local gateSigil = pane(gateCard, gateCardW / 2 - 23, 30, 46, 46, T.hazel, 0.86)
-gateSigil.ZIndex = 43
-round(gateSigil, 16)
-ring(gateSigil, T.hazel, 0.5)
-local gateSigilMark = write(gateSigil, "✦", 0, 0, 46, 46, 22, T.hazel, "bold", Enum.TextXAlignment.Center)
-gateSigilMark.ZIndex = 44
+local gateWord = write(gate, spaced(string.upper(CONFIG.brand)), 0, 382, PW, 24, 16, T.text, "monoMid",
+    Enum.TextXAlignment.Center)
+gateWord.ZIndex = 61
+local gateRule = pane(gate, PW / 2 - 60, 412, 120, 1, T.hair)
+gateRule.ZIndex = 61
+local gateLabel = write(gate, spaced("ACCESS KEY"), 0, 424, PW, 14, 8, T.faint, "mono",
+    Enum.TextXAlignment.Center)
+gateLabel.ZIndex = 61
 
--- wordmark, one letter at a time
-local letterRow = make("Frame", gateCard, {
-    AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(gateCardW / 2, 88),
-    Size = UDim2.fromOffset(0, 48), AutomaticSize = Enum.AutomaticSize.X,
-    BackgroundTransparency = 1, ZIndex = 43,
-})
-make("UIListLayout", letterRow, {
-    FillDirection = Enum.FillDirection.Horizontal,
-    HorizontalAlignment = Enum.HorizontalAlignment.Center,
-    VerticalAlignment = Enum.VerticalAlignment.Center,
-    SortOrder = Enum.SortOrder.LayoutOrder,
-})
-local letters = {}
-for i = 1, #CONFIG.brand do
-    local glyph = make("TextLabel", letterRow, {
-        Size = UDim2.fromOffset(0, 48), AutomaticSize = Enum.AutomaticSize.X,
-        BackgroundTransparency = 1, Text = string.sub(CONFIG.brand, i, i),
-        TextSize = 40, TextColor3 = T.white, TextTransparency = 1,
-        LayoutOrder = i, ZIndex = 44,
-    })
-    applyFont(glyph, "display")
-    letters[i] = glyph
-end
-
-local gateLine = write(gateCard, "Enter your key to continue", 0, 136, gateCardW, 20, 12, T.mist, "light", Enum.TextXAlignment.Center)
-gateLine.ZIndex = 43
-
--- key field
-local fieldWrap = pane(gateCard, 36, 172, gateCardW - 72, 48, T.ink, 0.3)
-fieldWrap.ZIndex = 43
-round(fieldWrap, 24)
-local fieldRing = ring(fieldWrap, T.pale, 0.72)
-local fieldGlow = pane(gateCard, 30, 166, gateCardW - 60, 60, T.hazel, 1)
-fieldGlow.ZIndex = 42
-round(fieldGlow, 30)
+local fieldW = 360
+local fieldWrap = pane(gate, PW / 2 - fieldW / 2, FY, fieldW, 40, T.pit, 0.2)
+fieldWrap.ZIndex = 61
+round(fieldWrap, 5)
+local fieldRing = ring(fieldWrap, T.hair, 0.1)
+local fieldGlow = pane(gate, PW / 2 - fieldW / 2 - 6, FY - 6, fieldW + 12, 52, T.ember, 1)
+fieldGlow.ZIndex = 60
+round(fieldGlow, 9)
 local keyField = make("TextBox", fieldWrap, {
-    Position = UDim2.fromOffset(22, 0), Size = UDim2.new(1, -44, 1, 0),
+    Position = UDim2.fromOffset(16, 0), Size = UDim2.new(1, -32, 1, 0),
     BackgroundTransparency = 1, BorderSizePixel = 0, Text = "",
     PlaceholderText = "HAZEL-XXXX-XXXX", ClearTextOnFocus = false,
-    TextSize = 14, TextColor3 = T.white, PlaceholderColor3 = T.hair,
-    TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 44,
+    TextSize = 13, TextColor3 = T.text, PlaceholderColor3 = T.faint,
+    TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 62,
 })
-applyFont(keyField, "semi")
+applyFont(keyField, "monoMid")
 
--- buttons
-local getKeyBtn = press(gateCard, 36, 236, 156, 46)
-getKeyBtn.BackgroundColor3 = T.ink
-getKeyBtn.BackgroundTransparency = 0.35
-getKeyBtn.ZIndex = 43
-round(getKeyBtn, 23)
-local getKeyRing = ring(getKeyBtn, T.pale, 0.7)
-local getKeyLabel = write(getKeyBtn, "Get a key", 0, 0, 156, 46, 13, T.pale, "semi", Enum.TextXAlignment.Center)
-getKeyLabel.ZIndex = 44
+local btnW = 175
+local getKeyBtn = press(gate, PW / 2 - fieldW / 2, FY + 50, btnW, 34)
+getKeyBtn.BackgroundColor3 = T.raised
+getKeyBtn.BackgroundTransparency = 0.4
+getKeyBtn.ZIndex = 61
+round(getKeyBtn, 5)
+local getKeyRing = ring(getKeyBtn, T.hair, 0.25)
+local getKeyText = write(getKeyBtn, spaced("GET KEY"), 0, 0, btnW, 34, 8.5, T.dim, "mono", Enum.TextXAlignment.Center)
+getKeyText.ZIndex = 62
 on(getKeyBtn.MouseEnter, function()
-    glide(getKeyBtn, 0.16, {BackgroundTransparency = 0.1})
-    glide(getKeyRing, 0.16, {Transparency = 0.35})
-    glide(getKeyLabel, 0.16, {TextColor3 = T.white})
+    glide(getKeyBtn, 0.14, {BackgroundTransparency = 0.15})
+    glide(getKeyRing, 0.14, {Transparency = 0, Color = T.edge})
+    glide(getKeyText, 0.14, {TextColor3 = T.text})
 end)
 on(getKeyBtn.MouseLeave, function()
-    glide(getKeyBtn, 0.2, {BackgroundTransparency = 0.35})
-    glide(getKeyRing, 0.2, {Transparency = 0.7})
-    glide(getKeyLabel, 0.2, {TextColor3 = T.pale})
+    glide(getKeyBtn, 0.18, {BackgroundTransparency = 0.4})
+    glide(getKeyRing, 0.18, {Transparency = 0.25, Color = T.hair})
+    glide(getKeyText, 0.18, {TextColor3 = T.dim})
 end)
 
-local unlockBtn = press(gateCard, 212, 236, 156, 46)
-unlockBtn.BackgroundColor3 = T.hazel
-unlockBtn.ZIndex = 43
+local unlockBtn = press(gate, PW / 2 + fieldW / 2 - btnW, FY + 50, btnW, 34)
+unlockBtn.BackgroundColor3 = T.ember
+unlockBtn.ZIndex = 61
 unlockBtn.ClipsDescendants = true
-round(unlockBtn, 23)
-make("UIGradient", unlockBtn, {Color = ColorSequence.new(T.hazel, T.hazelDeep), Rotation = 12})
+round(unlockBtn, 5)
 local unlockScale = make("UIScale", unlockBtn, {Scale = 1})
-local unlockSheen = pane(unlockBtn, -70, -12, 34, 70, T.white, 0.78)
-unlockSheen.Rotation = 16
-unlockSheen.ZIndex = 43
-local unlockLabel = write(unlockBtn, "Unlock", 0, 0, 156, 46, 14, Color3.fromRGB(38, 24, 10), "bold", Enum.TextXAlignment.Center)
-unlockLabel.ZIndex = 45
-on(unlockBtn.MouseEnter, function() glide(unlockScale, 0.16, {Scale = 1.04}) end)
-on(unlockBtn.MouseLeave, function() glide(unlockScale, 0.2, {Scale = 1}) end)
+local unlockSheen = pane(unlockBtn, -60, -10, 28, 54, T.bright, 0.78)
+unlockSheen.Rotation = 14
+unlockSheen.ZIndex = 61
+local unlockText = write(unlockBtn, spaced("UNLOCK"), 0, 0, btnW, 34, 8.5,
+    Color3.fromRGB(30, 18, 6), "monoMid", Enum.TextXAlignment.Center)
+unlockText.ZIndex = 63
+on(unlockBtn.MouseEnter, function() glide(unlockScale, 0.14, {Scale = 1.025}) end)
+on(unlockBtn.MouseLeave, function() glide(unlockScale, 0.18, {Scale = 1}) end)
 
--- spinner, eight fading dots
-local spinner = make("Frame", gateCard, {
-    AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(gateCardW / 2, 259),
-    Size = UDim2.fromOffset(28, 28), BackgroundTransparency = 1, ZIndex = 46, Visible = false,
+-- eight dots, turning while the key is checked
+local spinner = make("Frame", unlockBtn, {
+    AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(btnW / 2, 17),
+    Size = UDim2.fromOffset(24, 24), BackgroundTransparency = 1, ZIndex = 62, Visible = false,
 })
 local spinnerDots = {}
 for i = 1, 8 do
     local angle = (i - 1) / 8 * math.pi * 2
-    local d = make("Frame", spinner, {
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromOffset(14 + math.cos(angle) * 11, 14 + math.sin(angle) * 11),
-        Size = UDim2.fromOffset(4, 4), BackgroundColor3 = T.white,
-        BackgroundTransparency = 0.5, BorderSizePixel = 0, ZIndex = 47,
-    })
-    round(d, 4)
-    spinnerDots[i] = d
+    spinnerDots[i] = dot(spinner, 12 + math.cos(angle) * 8, 12 + math.sin(angle) * 8, 3,
+        Color3.fromRGB(30, 18, 6), 0.5, 64)
 end
 
-local gateStatus = write(gateCard, "", 0, 294, gateCardW, 20, 11, T.mist, "body", Enum.TextXAlignment.Center)
-gateStatus.ZIndex = 43
-local gateFoot = write(gateCard, "Keys rotate every day", 0, 316, gateCardW, 18, 10, T.hair, "light", Enum.TextXAlignment.Center)
-gateFoot.ZIndex = 43
+local gateStatus = write(gate, "", 0, FY + 96, PW, 16, 9, T.faint, "mono", Enum.TextXAlignment.Center)
+gateStatus.ZIndex = 61
+local gateFoot = write(gate, "keys rotate daily", 0, FY + 126, PW, 14, 8, T.faint, "mono", Enum.TextXAlignment.Center)
+gateFoot.ZIndex = 61
 
 -- ======================================================================
 -- gate behaviour
@@ -2253,85 +2534,17 @@ local checking = false
 
 local function setStatus(body, colour)
     gateStatus.Text = body
-    gateStatus.TextColor3 = colour or T.mist
+    gateStatus.TextColor3 = colour or T.faint
     gateStatus.TextTransparency = 1
-    glide(gateStatus, 0.25, {TextTransparency = 0})
+    glide(gateStatus, 0.22, {TextTransparency = 0})
 end
 
-local function shake()
-    local home = UDim2.fromScale(0.5, 0.5)
-    for i, offset in ipairs({-12, 10, -7, 4, 0}) do
-        task.delay(0.055 * (i - 1), function()
-            if not gateCard.Parent then return end
-            glide(gateCard, 0.055, {Position = home + UDim2.fromOffset(offset, 0)}, Enum.EasingStyle.Sine)
-        end)
-    end
-end
-
-local function revealMain()
-    main.Visible = true
-    -- header
-    for _, item in ipairs({brandMark, brandName}) do
-        item.TextTransparency = 1
-        glide(item, 0.5, {TextTransparency = 0})
-    end
-    for i, item in ipairs({onlinePill, keyPill, ambientChip, tuckChip, shutChip}) do
-        item.BackgroundTransparency = 1
-        item.Position = item.Position + UDim2.fromOffset(0, -14)
-        local home = item.Position - UDim2.fromOffset(0, -14)
-        task.delay(0.04 * i, function()
-            if not item.Parent then return end
-            glide(item, 0.45, {BackgroundTransparency = 0.42, Position = home})
-        end)
-    end
-    -- content block
-    local risers = {eyebrow, headline, blurb}
-    for i, item in ipairs(risers) do
-        item.TextTransparency = 1
-        local home = item.Position
-        item.Position = home + UDim2.fromOffset(0, 22)
-        task.delay(0.06 * i, function()
-            if not item.Parent then return end
-            glide(item, 0.55, {TextTransparency = 0, Position = home})
-        end)
-    end
-    for i, p in ipairs(statPills) do
-        p.BackgroundTransparency = 1
-        local home = p.Position
-        p.Position = home + UDim2.fromOffset(0, 16)
-        local scale = make("UIScale", p, {Scale = 0.9})
-        task.delay(0.2 + 0.06 * i, function()
-            if not p.Parent then return end
-            glide(p, 0.45, {BackgroundTransparency = 0.42, Position = home})
-            glide(scale, 0.45, {Scale = 1}, Enum.EasingStyle.Back)
-        end)
-    end
-    for i, item in ipairs({run, copyButton, discordButton}) do
-        local home = item.Position
-        item.Position = home + UDim2.fromOffset(0, 20)
-        local scale = make("UIScale", item, {Scale = 0.94})
-        task.delay(0.32 + 0.06 * i, function()
-            if not item.Parent then return end
-            glide(item, 0.5, {Position = home})
-            glide(scale, 0.5, {Scale = 1}, Enum.EasingStyle.Back)
-        end)
-    end
-    runGlow.BackgroundTransparency = 1
-    task.delay(0.46, function() glide(runGlow, 0.5, {BackgroundTransparency = 0.82}) end)
-    -- configs panel
-    configPanel.Position = UDim2.fromOffset(panelX + 28, panelY)
-    configPanel.BackgroundTransparency = 1
-    task.delay(0.22, function()
-        glide(configPanel, 0.55, {Position = UDim2.fromOffset(panelX, panelY), BackgroundTransparency = 0.34})
-    end)
-    -- shelf
-    for i, entry in ipairs(shelfCards) do
-        entry.object.BackgroundTransparency = 1
-        entry.lift.Scale = 0.86
-        task.delay(0.42 + 0.05 * i, function()
-            if not entry.object.Parent then return end
-            glide(entry.object, 0.5, {BackgroundTransparency = 0})
-            glide(entry.lift, 0.5, {Scale = 1}, Enum.EasingStyle.Back)
+local function nudge()
+    for i, offset in ipairs({-9, 7, -5, 3, 0}) do
+        task.delay(0.05 * (i - 1), function()
+            if not fieldWrap.Parent then return end
+            glide(fieldWrap, 0.05,
+                {Position = UDim2.fromOffset(PW / 2 - fieldW / 2 + offset, FY)}, Enum.EasingStyle.Sine)
         end)
     end
 end
@@ -2340,42 +2553,62 @@ local function unlock(message)
     if unlocked then return end
     unlocked = true
     spinner.Visible = false
-    setStatus(message or "Key accepted.", T.mint)
-    glide(gateRing, 0.3, {Color = T.mint, Transparency = 0.2})
-    glide(unlockLabel, 0.2, {TextTransparency = 1})
+    setStatus(message or "key accepted", T.good)
+    glide(fieldRing, 0.25, {Color = T.good, Transparency = 0})
 
-    -- a ring sweeps out from the card
-    local pulse = make("Frame", gate, {
-        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(gateCardW, gateCardH), BackgroundTransparency = 1,
-        BorderSizePixel = 0, ZIndex = 45,
-    })
-    round(pulse, 26)
-    local pulseRing = ring(pulse, T.mint, 0.1, 2)
-    glide(pulse, 0.7, {Size = UDim2.fromOffset(gateCardW + 260, gateCardH + 260)})
-    glide(pulseRing, 0.7, {Transparency = 1})
-    task.delay(0.75, function() if pulse.Parent then pulse:Destroy() end end)
+    -- a shock ring pushes out from the core
+    local shock = dot(sheet, CX, CY, 180, T.void, 1, 59)
+    local shockRing = ring(shock, T.good, 0.2, 1)
+    glide(shock, 0.9, {Size = UDim2.fromOffset(900, 900)})
+    glide(shockRing, 0.9, {Transparency = 1})
+    task.delay(0.95, function() if shock.Parent then shock:Destroy() end end)
 
-    task.delay(0.42, function()
+    glide(discScale, 0.5, {Scale = 1.1})
+    task.delay(0.5, function() glide(discScale, 1.2, {Scale = 1}) end)
+
+    task.delay(0.3, function()
         if not gate.Parent then return end
-        revealMain()
-        glide(gateScale, 0.5, {Scale = 1.06})
-        glide(gateCard, 0.45, {
-            Position = UDim2.new(0.5, 0, 0.5, -40), BackgroundTransparency = 1,
-        })
-        glide(gateHalo, 0.4, {BackgroundTransparency = 1})
-        glide(gateRing, 0.4, {Transparency = 1})
-        for _, item in ipairs({gateLine, gateStatus, gateFoot, getKeyLabel, unlockLabel, gateSigilMark}) do
+        for _, item in ipairs({gateWord, gateLabel, gateStatus, gateFoot, getKeyText, unlockText, keyField}) do
             glide(item, 0.35, {TextTransparency = 1})
         end
-        for _, item in ipairs(letters) do glide(item, 0.35, {TextTransparency = 1}) end
-        glide(fieldWrap, 0.35, {BackgroundTransparency = 1})
-        glide(keyField, 0.35, {TextTransparency = 1})
-        glide(getKeyBtn, 0.35, {BackgroundTransparency = 1})
-        glide(unlockBtn, 0.35, {BackgroundTransparency = 1})
-        glide(gateSigil, 0.35, {BackgroundTransparency = 1})
-        glide(gate, 0.55, {BackgroundTransparency = 1})
-        task.delay(0.6, function() if gate.Parent then gate:Destroy() end end)
+        for _, item in ipairs({fieldWrap, getKeyBtn, unlockBtn, gateRule, fieldGlow}) do
+            glide(item, 0.35, {BackgroundTransparency = 1})
+        end
+        glide(fieldRing, 0.3, {Transparency = 1})
+        glide(getKeyRing, 0.3, {Transparency = 1})
+        glide(gate, 0.6, {BackgroundTransparency = 1})
+        task.delay(0.65, function() if gate.Parent then gate:Destroy() end end)
+
+        -- the map comes online, from the core outward
+        for _, pack in ipairs(clusters) do
+            local entry = pack.entry
+            local reach = math.sqrt((entry.x - CX) ^ 2 + (entry.y - CY) ^ 2)
+            task.delay(reach / 1100, function()
+                if not pack.title.Parent then return end
+                glide(pack.title, 0.6, {TextTransparency = 0})
+                glide(pack.count, 0.7, {TextTransparency = 0})
+                glide(pack.leader, 0.7, {BackgroundTransparency = 0.6})
+                glowTo(pack.glow, 0.6, 0.25)
+                task.delay(0.3, function() if clusters[selected] ~= pack then glowTo(pack.glow, 0, 0.8) end end)
+            end)
+        end
+
+        -- chrome arrives
+        for i, item in ipairs({identName, identSub}) do
+            item.TextTransparency = 1
+            task.delay(0.05 * i, function() glide(item, 0.5, {TextTransparency = 0}) end)
+        end
+        toolRow.Position = UDim2.fromOffset(PW / 2 - 62, PH - 30)
+        glide(toolRow, 0.6, {Position = UDim2.fromOffset(PW / 2 - 62, PH - 44)})
+        for i, item in ipairs({homePill, pagesPill, seat, toolRow}) do
+            item.Visible = true
+            if item ~= toolRow then
+                item.BackgroundTransparency = 1
+                task.delay(0.06 * i, function()
+                    glide(item, 0.45, {BackgroundTransparency = item == seat and 0.3 or 0.35})
+                end)
+            end
+        end
     end)
 end
 
@@ -2383,11 +2616,10 @@ local function attempt(value, quiet)
     if checking or unlocked then return end
     checking = true
     spinner.Visible = true
-    glide(unlockLabel, 0.15, {TextTransparency = 1})
-    setStatus("Checking…", T.mist)
-
+    glide(unlockText, 0.15, {TextTransparency = 1})
+    setStatus("checking", T.dim)
     task.spawn(function()
-        task.wait(0.55)
+        task.wait(0.5)
         local ok, message = Key.check(value)
         checking = false
         spinner.Visible = false
@@ -2395,69 +2627,62 @@ local function attempt(value, quiet)
             Key.remember(value)
             unlock(message)
         else
-            glide(unlockLabel, 0.2, {TextTransparency = 0})
-            glide(gateRing, 0.2, {Color = T.rose, Transparency = 0.3})
-            glide(fieldRing, 0.2, {Color = T.rose, Transparency = 0.3})
-            setStatus(message, T.rose)
-            if not quiet then shake() end
-            task.delay(1.4, function()
-                if unlocked or not gateCard.Parent then return end
-                glide(gateRing, 0.4, {Color = T.pale, Transparency = 0.74})
-                glide(fieldRing, 0.4, {Color = T.pale, Transparency = 0.72})
+            glide(unlockText, 0.2, {TextTransparency = 0})
+            glide(fieldRing, 0.18, {Color = T.bad, Transparency = 0})
+            setStatus(message, T.bad)
+            if not quiet then nudge() end
+            task.delay(1.5, function()
+                if unlocked or not fieldWrap.Parent then return end
+                glide(fieldRing, 0.4, {Color = T.hair, Transparency = 0.1})
             end)
         end
     end)
 end
 
 on(unlockBtn.Activated, function() attempt(keyField.Text) end)
+on(keyField.Focused, function()
+    glide(fieldRing, 0.14, {Color = T.ember, Transparency = 0})
+    glide(fieldGlow, 0.25, {BackgroundTransparency = 0.9})
+end)
 on(keyField.FocusLost, function(enterPressed)
-    glide(fieldRing, 0.2, {Color = T.pale, Transparency = 0.72})
+    glide(fieldRing, 0.18, {Color = T.hair, Transparency = 0.1})
     glide(fieldGlow, 0.25, {BackgroundTransparency = 1})
     if enterPressed then attempt(keyField.Text) end
 end)
-on(keyField.Focused, function()
-    glide(fieldRing, 0.16, {Color = T.hazel, Transparency = 0.25})
-    glide(fieldGlow, 0.25, {BackgroundTransparency = 0.88})
-end)
-
 on(getKeyBtn.Activated, function()
     if CONFIG.getKeyUrl ~= "" then
         local copied = Key.copy(CONFIG.getKeyUrl)
-        setStatus(copied and "Link copied — collect your key, then paste it." or CONFIG.getKeyUrl, T.hazel)
+        setStatus(copied and "link copied — paste your key below" or CONFIG.getKeyUrl, T.ember)
     else
         local today = Key.today()
         keyField.Text = today
         Key.copy(today)
-        setStatus("Today's key is ready — press Unlock.", T.hazel)
+        setStatus("today's key filled in — press unlock", T.ember)
     end
-    getKeyLabel.Text = "Done"
-    task.delay(1.4, function() if getKeyLabel.Parent then getKeyLabel.Text = "Get a key" end end)
+    getKeyText.Text = spaced("DONE")
+    task.delay(1.4, function() if getKeyText.Parent then getKeyText.Text = spaced("GET KEY") end end)
 end)
 
 -- ======================================================================
 -- run and handoff
 -- ======================================================================
-local leaving = false
-local launching = false
-
 local function handOff()
     if leaving then return end
     leaving = true
-    glide(sheetScale, 0.4, {Scale = 1.05})
-    glide(sheet, 0.36, {BackgroundTransparency = 1})
-    glide(veil, 0.4, {BackgroundTransparency = 1})
-    for _, child in ipairs(sheet:GetDescendants()) do
-        if child:IsA("GuiObject") then
-            pcall(function() glide(child, 0.3, {BackgroundTransparency = 1}) end)
-        end
-        if child:IsA("TextLabel") or child:IsA("TextButton") or child:IsA("TextBox") then
-            pcall(function() glide(child, 0.3, {TextTransparency = 1}) end)
-        end
-        if child:IsA("ImageLabel") then
-            pcall(function() glide(child, 0.3, {ImageTransparency = 1}) end)
-        end
-    end
-    task.delay(0.4, function()
+    glide(spaceScale, 0.9, {Scale = 2.6})
+    glide(space, 0.9, {Position = UDim2.fromOffset(CX - CX * 2.6, CY - CY * 2.6)})
+    glide(discScale, 0.9, {Scale = 2.6})
+    glide(panel, 0.4, {Position = UDim2.fromOffset(panelX + 40, panelY)})
+    glide(preview, 0.4, {GroupTransparency = 1})
+    local blackout = pane(sheet, 0, 0, PW, PH, T.void, 1)
+    blackout.ZIndex = 200
+    glide(blackout, 0.5, {BackgroundTransparency = 0}, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+    task.delay(0.5, function()
+        glide(sheet, 0.25, {BackgroundTransparency = 1})
+        glide(blackout, 0.25, {BackgroundTransparency = 1})
+        glide(veil, 0.25, {BackgroundTransparency = 1})
+    end)
+    task.delay(0.55, function()
         local ok, err = pcall(startConsole, "Combat")
         if not ok then
             warn("[hazel] console failed to start:", err)
@@ -2471,78 +2696,63 @@ local function handOff()
 end
 
 local loadSteps = {
-    {0.12, "Checking cache"},
-    {0.38, "Downloading " .. CONFIG.brand},
-    {0.66, "Downloading " .. CONFIG.brand},
-    {0.88, "Verifying"},
-    {1.00, "Starting"},
+    {0.14, "checking cache"},
+    {0.40, "fetching modules"},
+    {0.68, "fetching modules"},
+    {0.89, "verifying"},
+    {1.00, "starting"},
 }
 
 on(run.Activated, function()
-    if launching or not unlocked then return end
+    if launching or not unlocked or not selected then return end
+    if not clusters[selected].entry.featured then
+        glide(runText, 0.1, {TextTransparency = 0.4})
+        task.delay(0.12, function() glide(runText, 0.2, {TextTransparency = 0}) end)
+        return
+    end
     launching = true
-    loadPill.Visible = true
-    loadPill.BackgroundTransparency = 1
-    loadPill.Size = UDim2.fromOffset(runW, runH)
-    glide(loadPill, 0.3, {BackgroundTransparency = 0.25, Size = UDim2.fromOffset(442, runH)})
+    strip.Visible = true
+    strip.BackgroundTransparency = 1
+    glide(strip, 0.25, {BackgroundTransparency = 0.25})
     glide(run, 0.25, {BackgroundTransparency = 1})
     glide(runText, 0.2, {TextTransparency = 1})
-    glide(runArrow, 0.2, {TextTransparency = 1})
-    glide(copyButton, 0.25, {BackgroundTransparency = 1})
-    glide(copyLabel, 0.2, {TextTransparency = 1})
-    glide(discordButton, 0.25, {BackgroundTransparency = 1})
-    glide(discordLabel, 0.2, {TextTransparency = 1})
     glide(runGlow, 0.25, {BackgroundTransparency = 1})
+    stripFill.Size = UDim2.new(0, 0, 1, 0)
+    stripPct.Text = "0%"
 
     task.spawn(function()
-        local shownPct = 0
+        local shown = 0
         for _, step in ipairs(loadSteps) do
             if not portal.Parent then return end
-            loadTitle.Text = step[2]
-            glide(loadFill, 0.42, {Size = UDim2.new(step[1], 0, 1, 0)})
+            stripWord.Text = step[2]
+            glide(stripFill, 0.4, {Size = UDim2.new(step[1], 0, 1, 0)})
             local target = math.floor(step[1] * 100)
-            while shownPct < target do
-                shownPct = math.min(target, shownPct + math.max(1, math.floor((target - shownPct) / 6)))
-                loadPercent.Text = shownPct .. "%"
-                task.wait(0.03)
+            while shown < target do
+                shown = math.min(target, shown + math.max(1, math.floor((target - shown) / 6)))
+                stripPct.Text = shown .. "%"
+                task.wait(0.028)
             end
-            task.wait(0.16)
+            task.wait(0.15)
         end
-        task.wait(0.25)
+        task.wait(0.2)
         handOff()
     end)
 end)
 
-on(shutChip.Activated, function()
-    glide(sheetScale, 0.26, {Scale = 0.94})
-    glide(veil, 0.28, {BackgroundTransparency = 1})
-    glide(sheet, 0.28, {BackgroundTransparency = 1})
-    task.delay(0.3, function()
-        for _, c in ipairs(ties) do c:Disconnect() end
-        if portal.Parent then portal:Destroy() end
-    end)
-end)
-on(tuckChip.Activated, function() handOff() end)
-
-local ambientOn = true
-on(ambientChip.Activated, function()
-    ambientOn = not ambientOn
-    for _, o in ipairs(orbs) do o.object.Visible = ambientOn end
-end)
-
--- drag
+-- ======================================================================
+-- drag and fit
+-- ======================================================================
 local dragging, dragFrom, dragOrigin = false, nil, nil
-local function beginDrag(input)
+local dragStrip = press(sheet, 140, 0, PW - 400, 52)
+dragStrip.ZIndex = 20
+on(dragStrip.InputBegan, function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
         dragging = true
         dragFrom = input.Position
         dragOrigin = sheet.Position
     end
-end
-local dragStrip = press(sheet, 0, 0, PW - 200, 60)
-dragStrip.ZIndex = 11
-on(dragStrip.InputBegan, beginDrag)
+end)
 on(UserInputService.InputChanged, function(input)
     if not dragging then return end
     if input.UserInputType == Enum.UserInputType.MouseMovement
@@ -2560,14 +2770,13 @@ on(UserInputService.InputEnded, function(input)
     end
 end)
 
--- ---------------------------------------------------------------- fit
 local portalFit = 1
 local portalCamera
 local function portalResize()
     local camera = workspace.CurrentCamera
     if not camera then return end
     local v = camera.ViewportSize
-    portalFit = math.max(0.3, math.min(1, (v.X - 28) / PW, (v.Y - 28) / PH))
+    portalFit = math.max(0.3, math.min(1, (v.X - 24) / PW, (v.Y - 24) / PH))
     if not leaving then sheetScale.Scale = portalFit end
 end
 local function portalWatch()
@@ -2585,78 +2794,95 @@ on(portal.Destroying, function()
 end)
 
 -- ======================================================================
--- ambient loop
+-- the sky turns
 -- ======================================================================
 local beat, spare = 0, 0
-local onlineShown, onlineGoal = 0, 40
-local liveShown, liveGoal = 0, 22
--- the entrance tween owns the picture until it settles
-local heroSettled = false
+local twinkleHead = 1
+local shimmerHead = 1
 
 on(RunService.RenderStepped, function(dt)
     if leaving or not sheet.Parent then return end
     spare = spare + dt
     if spare < 1 / 32 then return end
     beat = beat + spare
-    local step = spare
     spare = 0
 
-    -- slow push in and pan across the photograph
-    if heroSettled then
-        heroDrift.Scale = 1.06 + 0.035 * math.sin(beat * 0.11)
-    end
-    heroLayer.Position = UDim2.fromOffset(
-        -40 + math.sin(beat * 0.09) * 14,
-        -40 + math.cos(beat * 0.07) * 9)
+    -- the heat breathes; the hot line flickers like it is being fed
+    local pulse = 0.5 + 0.5 * math.sin(beat * 1.5)
+    local flicker = 0.5 + 0.5 * math.sin(beat * 7.3 + math.sin(beat * 2.1) * 2)
+    flareHot.BackgroundTransparency = 0.12 * flicker
+    flareSoft.BackgroundTransparency = 0.3 + 0.12 * pulse
+    flareWide.BackgroundTransparency = 0.52 + 0.08 * pulse
+    flareHair.BackgroundTransparency = 0.3 + 0.15 * flicker
+    flareHot.Size = UDim2.fromOffset(410 + 30 * pulse, 2)
+    glowTo(innerGlow, 0.86 + 0.14 * pulse)
+    glowTo(outerGlow, 0.9 + 0.1 * pulse)
+    glowTo(beam, 0.75 + 0.25 * flicker)
 
-    for _, o in ipairs(orbs) do
-        if o.object.Visible then
-            o.y = o.y - o.rise * step
-            if o.y < -10 then
-                o.y = PH + 10
-                o.x = orbRng:NextNumber(0, PW)
-            end
-            o.object.Position = UDim2.fromOffset(o.x + math.sin(beat * 0.5 + o.phase) * o.sway, o.y)
-            o.object.BackgroundTransparency = 0.55 + 0.35 * math.sin(beat * 1.1 + o.phase)
+    -- turbulence: a slice of the rings flares each tick
+    for _ = 1, 28 do
+        local part = ringParts[shimmerHead]
+        if part then
+            part.object.BackgroundTransparency =
+                math.clamp(part.base - 0.14 * math.sin(beat * 2.6 + part.phase * 0.7), 0, 1)
+        end
+        shimmerHead = shimmerHead % math.max(1, #ringParts) + 1
+    end
+
+    -- embers ride the disc
+    for _, e in ipairs(embers) do
+        e.angle = e.angle + e.spin * 0.016
+        e.object.Position = UDim2.fromOffset(
+            math.cos(e.angle) * e.rx,
+            math.sin(e.angle) * e.rx * e.squash)
+        e.object.BackgroundTransparency = 0.25 + 0.55 * math.abs(math.sin(e.angle))
+    end
+
+    -- comets travelling the long arcs, tails dragging behind
+    for _, arc in ipairs(arcs) do
+        arc.t = (arc.t + arc.speed * 0.5) % 1
+        local x, y = arcPoint(arc.plan, arc.t)
+        arc.head.Position = UDim2.fromOffset(x, y)
+        local edgeFade = math.sin(arc.t * math.pi)
+        arc.headDot.BackgroundTransparency = 1 - edgeFade
+        glowTo(arc.headGlow, edgeFade)
+        for k, d in ipairs(arc.tail) do
+            local back = arc.t - k * 0.0045
+            local tx, ty = arcPoint(arc.plan, back)
+            d.Position = UDim2.fromOffset(tx, ty)
+            d.BackgroundTransparency = 1 - edgeFade * (0.75 - k * 0.075)
         end
     end
 
-    local breath = 0.5 + 0.5 * math.sin(beat * 1.9)
+    -- a slice of the sky twinkles each tick
+    for _ = 1, 22 do
+        local s = twinklers[twinkleHead]
+        if s then
+            s.object.BackgroundTransparency =
+                math.clamp(s.base + 0.22 * math.sin(beat * 1.8 + s.phase), 0, 1)
+        end
+        twinkleHead = twinkleHead % math.max(1, #twinklers) + 1
+    end
 
     if not unlocked then
-        gateHalo.BackgroundTransparency = 0.94 - 0.03 * breath
-        gateSigilMark.Rotation = math.sin(beat * 0.7) * 8
-        gateScale.Scale = 1 + 0.004 * math.sin(beat * 1.1)
-        unlockSheen.Position = UDim2.fromOffset(-70 + ((beat * 130) % 300), -12)
+        unlockSheen.Position = UDim2.fromOffset(-60 + ((beat * 150) % (btnW + 130)), -10)
+        gateWord.TextTransparency = 0.04 * pulse
         if spinner.Visible then
             for i, d in ipairs(spinnerDots) do
-                local lead = (beat * 3 + i / 8) % 1
-                d.BackgroundTransparency = 0.15 + 0.75 * lead
+                d.BackgroundTransparency = 0.12 + 0.76 * ((beat * 3 + i / 8) % 1)
             end
         end
     else
-        onlineDot.BackgroundTransparency = 0.1 + 0.5 * breath
-        liveDot.BackgroundTransparency = 0.1 + 0.5 * breath
-        keyPillDot.BackgroundTransparency = 0.1 + 0.5 * breath
-        statusText.TextTransparency = 0.1 * breath
-        emptyScale.Scale = 1 + 0.03 * math.sin(beat * 1.4)
-        emptyMark.Rotation = math.sin(beat * 0.8) * 10
-
-        if onlineShown < onlineGoal then
-            onlineShown = math.min(onlineGoal, onlineShown + 1)
-            onlineText.Text = onlineShown .. " online"
+        livePip.BackgroundTransparency = 0.1 + 0.45 * pulse
+        if selected and not launching then
+            runSheen.Position = UDim2.fromOffset(-70 + ((beat * 150) % (inner + 160)), -12)
+            previewDrift.Scale = 1.04 + 0.015 * math.sin(beat * 0.3)
+            previewLayer.Position = UDim2.fromOffset(
+                -20 + math.sin(beat * 0.22) * 6, -20 + math.cos(beat * 0.18) * 4)
         end
-        if liveShown < liveGoal then
-            liveShown = math.min(liveGoal, liveShown + 1)
-            liveText.Text = liveShown .. " playing"
-        end
-
         if launching then
-            loadBead.Position = UDim2.fromOffset(loadFill.AbsoluteSize.X - 6, -3)
-            loadBead.BackgroundTransparency = 0.1 * breath
-        else
-            runSheen.Position = UDim2.fromOffset(-80 + ((beat * 150) % (runW + 190)), -14)
-            runGlow.BackgroundTransparency = 0.84 - 0.05 * breath
+            stripBead.Position = UDim2.fromOffset(stripFill.AbsoluteSize.X, 1)
+            stripBead.BackgroundTransparency = 0.05 + 0.25 * pulse
         end
     end
 end)
@@ -2666,64 +2892,62 @@ end)
 -- ======================================================================
 veil.BackgroundTransparency = 1
 sheet.BackgroundTransparency = 1
-sheetScale.Scale = 0.92
-heroDrift.Scale = 1.16
-gate.BackgroundTransparency = 1
-gateCard.BackgroundTransparency = 1
-gateHalo.BackgroundTransparency = 1
-gateSigil.BackgroundTransparency = 1
-gateSigilMark.TextTransparency = 1
-gateLine.TextTransparency = 1
-gateFoot.TextTransparency = 1
-fieldWrap.BackgroundTransparency = 1
-keyField.TextTransparency = 1
-getKeyBtn.BackgroundTransparency = 1
-getKeyLabel.TextTransparency = 1
-unlockBtn.BackgroundTransparency = 1
-unlockLabel.TextTransparency = 1
-gateScale.Scale = 0.94
-
-glide(veil, 0.45, {BackgroundTransparency = 0.45})
-glide(sheet, 0.45, {BackgroundTransparency = 0})
-glide(sheetScale, 0.6, {Scale = 1}, Enum.EasingStyle.Back)
-glide(heroDrift, 1.6, {Scale = 1.06})
-glide(gate, 0.6, {BackgroundTransparency = 0.42})
-task.delay(1.65, function() heroSettled = true end)
-
-task.delay(0.22, function()
-    glide(gateCard, 0.55, {BackgroundTransparency = 0.12})
-    glide(gateHalo, 0.6, {BackgroundTransparency = 0.93})
-    glide(gateScale, 0.6, {Scale = 1}, Enum.EasingStyle.Back)
-    glide(gateSigil, 0.5, {BackgroundTransparency = 0.86})
-    glide(gateSigilMark, 0.5, {TextTransparency = 0})
-end)
-
-for i, glyph in ipairs(letters) do
-    task.delay(0.36 + 0.055 * i, function()
-        if glyph.Parent then glide(glyph, 0.45, {TextTransparency = 0}) end
-    end)
+sheetScale.Scale = 0.96
+discScale.Scale = 0.2
+for _, pack in ipairs(clusters) do
+    pack.title.TextTransparency = 1
+    pack.count.TextTransparency = 1
+    pack.leader.BackgroundTransparency = 1
 end
+for _, item in ipairs({homePill, pagesPill, seat}) do item.Visible = false end
+toolRow.Visible = false
+identName.TextTransparency = 1
+identSub.TextTransparency = 1
+for _, item in ipairs({gateWord, gateLabel, gateFoot, getKeyText, unlockText, keyField}) do
+    item.TextTransparency = 1
+end
+for _, item in ipairs({fieldWrap, getKeyBtn, unlockBtn, gateRule}) do item.BackgroundTransparency = 1 end
+gate.BackgroundTransparency = 1
 
-task.delay(0.7, function()
-    glide(gateLine, 0.5, {TextTransparency = 0})
-    glide(fieldWrap, 0.5, {BackgroundTransparency = 0.3})
+glide(veil, 0.5, {BackgroundTransparency = 0.5})
+glide(sheet, 0.5, {BackgroundTransparency = 0})
+glide(sheetScale, 0.7, {Scale = 1})
+
+-- the core collapses into being
+task.delay(0.25, function()
+    glide(discScale, 1.5, {Scale = 1}, Enum.EasingStyle.Exponential)
+end)
+glide(gate, 0.9, {BackgroundTransparency = 0.42})
+
+
+task.delay(0.95, function()
+    glide(gateWord, 0.6, {TextTransparency = 0})
+    glide(gateRule, 0.6, {BackgroundTransparency = 0})
+end)
+task.delay(1.15, function()
+    glide(gateLabel, 0.5, {TextTransparency = 0})
+    glide(fieldWrap, 0.5, {BackgroundTransparency = 0.2})
     glide(keyField, 0.5, {TextTransparency = 0})
 end)
-task.delay(0.82, function()
-    glide(getKeyBtn, 0.5, {BackgroundTransparency = 0.35})
-    glide(getKeyLabel, 0.5, {TextTransparency = 0})
+task.delay(1.3, function()
+    glide(getKeyBtn, 0.5, {BackgroundTransparency = 0.4})
+    glide(getKeyText, 0.5, {TextTransparency = 0})
     glide(unlockBtn, 0.5, {BackgroundTransparency = 0})
-    glide(unlockLabel, 0.5, {TextTransparency = 0})
+    glide(unlockText, 0.5, {TextTransparency = 0})
     glide(gateFoot, 0.6, {TextTransparency = 0})
 end)
 
--- a remembered key opens Hazel without asking again
-task.delay(1.0, function()
+-- a remembered key walks straight in
+task.delay(1.6, function()
     if not portal.Parent or unlocked then return end
     local stored = Key.recall()
     if stored then
         keyField.Text = stored
-        setStatus("Welcome back…", T.mist)
-        task.delay(0.4, function() attempt(stored, true) end)
+        setStatus("welcome back", T.dim)
+        task.delay(0.35, function() attempt(stored, true) end)
     end
 end)
+
+end
+
+startPortal()

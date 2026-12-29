@@ -1,9 +1,11 @@
 # Hazel
 
-A soft-glass interface for Fight in a Town. One file: `interface.lua`.
+A star-map portal and control console for Fight in a Town. One file:
+`interface.lua`.
 
-It opens on a key gate. Once a key is accepted it shows the launch screen,
-and **Run Hazel** hands over to the control panel.
+It opens on a black void with a collapsing core at its centre and asks for a
+key. Once a key is accepted the map comes online: each game is a constellation
+you can open, and **Run Hazel** drops you through the core into the console.
 
 ## Key system
 
@@ -16,12 +18,12 @@ Everything lives in the `CONFIG` table at the top of `interface.lua`.
 | --- | --- |
 | `keySalt` | Seeds the daily sequence. **Change this and keep it private** — anyone with the salt can generate keys. |
 | `masterKeys` | Keys that always work. Yours. |
-| `getKeyUrl` | Where players collect a key. The "Get a key" button copies it. |
+| `getKeyUrl` | Where players collect a key. The *Get key* button copies it. |
 | `keyEndpoint` | Optional. Hazel requests `<endpoint>?key=...` and accepts the key if the reply contains `valid` or `true`. |
 | `rememberKey` | Stores a good key in `hazel/key.txt` so Hazel opens straight up next time. |
 | `keyFile` | Where that key is stored. |
 
-**Leave `getKeyUrl` blank while you are testing.** "Get a key" then fills in
+**Leave `getKeyUrl` blank while you are testing.** *Get key* then fills in
 today's key for you, so you can get through the gate without hosting anything.
 
 Set `getKeyUrl` once you have somewhere to send people. If you also host a
@@ -51,27 +53,47 @@ The rooftop photograph is embedded in the script as base64 and written to
 and no asset id needed.
 
 Executors without `writefile`/`getcustomasset` fall back to a painted skyline
-drawn from frames, so the screen still looks right.
+drawn from frames, so the plate still looks right.
 
 To use a picture you have uploaded to Roblox instead, set
 `CONFIG.heroAssetId = "rbxassetid://123456789"` and it takes priority.
 
 ## Layout
 
-**Key gate** — the photograph behind a glass card: wordmark, key field,
-*Get a key* and *Unlock*.
+**Key gate** — the map at rest behind a dark scrim, with the core burning at
+the centre. Beneath it sit a tracked-out wordmark, one key field, and *Get key*
+and *Unlock*.
 
-**Launch screen** — the photograph full bleed with a slow push-in, a floating
-header, the headline block with live stats, the Run button, a Configs panel
-(empty by design) and a shelf of other games.
+**Universe** — the map itself:
 
-**Control panel** — a rail of six sections (Combat, Movement, Parkour, Farming,
-Visuals, Settings) beside cards of switches, dials, choices and fields.
+- an accretion disc of lensed photon rings around a black shadow, with the
+  edge-on disc crossing in front of it, a hot beaming side, and a long
+  anamorphic flare
+- six constellation clusters, each star linked to its nearest neighbours,
+  labelled with a name and node count
+- drifting smoke banks, and long orbits with comets dragging tails
+- *Home* and *Pages* pills, a brand seat under the core, and zoom / reset /
+  labels tools along the bottom
+
+Pick a cluster and the camera flies to it while the others dim. The game's
+still slides up in a bracketed plate, and a panel comes in from the right with
+live state, stats, the blurb, an empty Configs slot, *Run* and the loader and
+Discord buttons. Run fills a progress strip, then the view falls into the core
+and cuts to black.
+
+**Console** — a rail of six sections (Combat, Movement, Parkour, Farming,
+Visuals, Settings) beside cards of square switches, dials, choices and fields.
 `RightShift` hides and shows it.
+
+All the glow is built from stacks of near-transparent discs, because Roblox
+has no radial gradient. That is what keeps the falloff soft instead of
+showing hard rings.
 
 ## Notes
 
-- `Copy loader` and the Discord button copy placeholder links — swap them for
-  your own in `interface.lua`.
+- *Copy loader* and *Discord* copy `CONFIG.loaderText` and `CONFIG.discordUrl`,
+  which are placeholders. Put your own in.
+- The five other clusters (Rift Runners and the rest) are set dressing. Their
+  panels show *Not installed*. Edit `catalogue` in the portal to change them.
 - The control panel is the interface only. The switches do not drive game logic
   yet; wire each callback up to your own code.
