@@ -57,7 +57,7 @@ status.TextYAlignment=Enum.TextYAlignment.Top
 local reopen=make("TextButton",gui,{Position=UDim2.new(0,12,.5,-18),Size=UDim2.fromOffset(42,36),
     BackgroundColor3=dark,TextColor3=blue,Text="✦",Visible=false,TextSize=20})
 local bonds={}
-local alive,enabled=true,true
+local alive,enabled=true,false
 local function on(signal,fn)
     local c=signal:Connect(fn)
     table.insert(bonds,c)
@@ -205,6 +205,7 @@ local function choose(mine,attacker)
     return best
 end
 local function dodge(attacker)
+    if UIS.TouchEnabled or not UIS.KeyboardEnabled then return false end
     if not enabled or busy or UIS:GetFocusedTextBox() or os.clock()-lastDodge<.7 then return end
     local h,mine=info(me)
     if not h or h.Health<=0 or h.Sit or not attacker.Parent then return end
@@ -408,7 +409,30 @@ on(Run.Heartbeat,function(dt)
             velocity=vec(n.root.AssemblyLinearVelocity),distance=n.d,facing=facing,closing=closing})
     end
 end)
+local function inputAllowed()
+    return not UIS.TouchEnabled and UIS.KeyboardEnabled
+end
+local function pauseInput(message)
+    enabled=false
+    release()
+    toggle.Text="Enable"
+    status.Text=message
+end
+on(UIS.LastInputTypeChanged,function(kind)
+    if kind==Enum.UserInputType.Touch then
+        pauseInput("Touch controls detected · automatic keyboard input paused. Recording continues.")
+    end
+end)
+on(UIS:GetPropertyChangedSignal("TouchEnabled"),function()
+    if UIS.TouchEnabled then
+        pauseInput("Touch controls detected · automatic keyboard input paused. Recording continues.")
+    end
+end)
 on(toggle.Activated,function()
+    if not inputAllowed() then
+        pauseInput("Touch or non-keyboard device · recording only. Automatic keyboard input can hide touch controls.")
+        return
+    end
     enabled=not enabled
     if not enabled then release() end
     if enabled then refresh() end
@@ -448,6 +472,12 @@ on(gui.Destroying,function()
     for _,c in ipairs(bonds) do c:Disconnect() end
 end)
 refresh()
-status.Text="Monitoring · "..key.Name.." ("..source..")"
+if inputAllowed() then
+    enabled=true
+    toggle.Text="Disable"
+    status.Text="Monitoring · "..key.Name.." ("..source..")"
+else
+    pauseInput("Touch or non-keyboard device · recording only. Touch controls are preserved.")
+end
 task.delay(3,function() if alive and enabled then refresh() end end)
 
