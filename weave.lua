@@ -233,10 +233,12 @@ local function dodge(attacker)
             status.Text="Input failed · "..tostring(err):sub(1,100)
         end
     end)
+    return true
 end
 local recent,learned,locomotion={},{},{}
-local watched={}
+local watched,cues={},{}
 local function clear(p)
+    cues[p]=nil
     if watched[p] then
         for _,c in ipairs(watched[p]) do c:Disconnect() end
         watched[p]=nil
@@ -288,25 +290,16 @@ local function watch(p,c)
                 end
                 return
             end
-            if not id or not root or not mine or h.Health<=0 then return end
-            local delta=mine.Position-root.Position
-            local d=delta.Magnitude
-            if d<.01 or d>8.5 or math.abs(delta.Y)>5 then return end
-            local facing=root.CFrame.LookVector:Dot(delta.Unit)
-            if facing<.4 then return end
+            if not id or not root or not mine or h.Health<=0 or locomotion[id] then return end
+            local d=(mine.Position-root.Position).Magnitude
+            if d>20 then return end
             local priority=track.Priority.Name
             local action=priority=="Action" or priority=="Action2" or priority=="Action3" or priority=="Action4"
-            if locomotion[id] then return end
-            table.insert(recent,{id=id,t=os.clock(),d=d,facing=facing})
-            if #recent>100 then table.remove(recent,1) end
-            log("candidate",{actor=actor(p),id=id,distance=d,facing=facing,priority=priority})
-            if not enabled or (not action and (learned[id] or 0)<3) then return end
-            local params=RaycastParams.new()
-            params.FilterType=Enum.RaycastFilterType.Exclude
-            params.FilterDescendantsInstances={me.Character,c}
-            if workspace:Raycast(root.Position,delta,params) then return end
-            log("threat",{actor=actor(p),id=id,distance=d})
-            dodge(root)
+            if not action and priority~="Core" and (learned[id] or 0)<3 then return end
+            if cues[p] and cues[p].action and not action and os.clock()-cues[p].t<.65 then return end
+            cues[p]={id=id,t=os.clock(),root=root,character=c,track=track,action=action,priority=priority,
+                logged=false,used=false}
+            log("cue",{actor=actor(p),id=id,priority=priority,distance=d})
         end))
     end)
 end
@@ -332,6 +325,60 @@ for _,pair in ipairs({{UIS.InputBegan,"Down"},{UIS.InputEnded,"Up"}}) do
         end
     end)
 end
+-- Recheck active cues as distance and facing change after the animation begins.
+local function evaluateCues()
+    if not enabled or busy then return end
+    local h,mine=info(me)
+    if not h or h.Health<=0 or h.Sit then return end
+    local now=os.clock()
+    local best,bestScore=nil,-math.huge
+    for p,cue in pairs(cues) do
+        local age=now-cue.t
+        if age>.85 or p.Character~=cue.character or not cue.root.Parent or not cue.track.IsPlaying then
+            cues[p]=nil
+        elseif not cue.used then
+            local root=cue.root
+            local delta=mine.Position-root.Position
+            local d=delta.Magnitude
+            if d>.01 and d<=8.5 and math.abs(delta.Y)<=7 then
+                local facing=root.CFrame.LookVector:Dot(delta.Unit)
+                local closing=(root.AssemblyLinearVelocity-mine.AssemblyLinearVelocity):Dot(delta.Unit)
+                local contact=closing>1 and math.max(0,(d-3)/closing) or math.huge
+                local credible=cue.action or (learned[cue.id] or 0)>=3
+                    or (cue.priority=="Core" and facing>=.7 and closing>=4 and d<=7.5)
+                if credible and facing>=.4 then
+                    if not cue.logged then
+                        cue.logged=true
+                        table.insert(recent,{id=cue.id,t=cue.t,d=d,facing=facing})
+                        if #recent>100 then table.remove(recent,1) end
+                        log("candidate",{actor=actor(p),id=cue.id,distance=d,facing=facing,priority=cue.priority})
+                    end
+                    local ready=d<=4.2 or contact<=.18 or age>=.2
+                    if ready then
+                        local score=facing*2-d/8.5+math.min(4,math.max(0,closing))*.15
+                        local params=RaycastParams.new()
+                        params.FilterType=Enum.RaycastFilterType.Exclude
+                        params.FilterDescendantsInstances={me.Character,cue.character}
+                        if score>bestScore and not workspace:Raycast(root.Position,delta,params) then
+                            best,bestScore=cue,score
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if best then
+        if now-lastDodge>=.7 then
+            log("threat",{id=best.id,age=now-best.t,priority=best.priority})
+            if dodge(best.root) then best.used=true end
+        end
+    end
+end
+local cueClock=0
+on(Run.Heartbeat,function(dt)
+    cueClock=cueClock+dt
+    if cueClock>=.05 then cueClock=0 evaluateCues() end
+end)
 local tickClock=0
 on(Run.Heartbeat,function(dt)
     tickClock=tickClock+dt
