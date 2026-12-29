@@ -53,7 +53,7 @@ The rooftop photograph is embedded in the script as base64 and written to
 and no asset id needed.
 
 Executors without `writefile`/`getcustomasset` fall back to a painted skyline
-drawn from frames, so the plate still looks right.
+drawn from frames, so the card and plate still look right.
 
 To use a picture you have uploaded to Roblox instead, set
 `CONFIG.heroAssetId = "rbxassetid://123456789"` and it takes priority.
@@ -66,34 +66,49 @@ and *Unlock*.
 
 **Universe** — the map itself:
 
-- an accretion disc of lensed photon rings around a black shadow, with the
-  edge-on disc crossing in front of it, a hot beaming side, and a long
-  anamorphic flare
-- six constellation clusters, each star linked to its nearest neighbours,
-  labelled with a name and node count
-- drifting smoke banks, and long orbits with comets dragging tails
+- a rendered black hole: a sharp photon ring, the far side of the disc lensed
+  over the top, the near side crossing the shadow, and a hot beaming side, all
+  under a soft glow and a pulsing anamorphic flare
+- six game cards on one smooth line, with light running along it. Fight in a
+  Town shows the rooftop still and a LIVE badge; the others show a
+  *Not available* picture
+- turning smoke, twinkling stars, and long orbits with comets dragging tails
+- parallax: the layers lean after your cursor, each by a different amount
 - *Home* and *Pages* pills, a brand seat under the core, and zoom / reset /
   labels tools along the bottom
 
-Pick a cluster and the camera flies to it while the others dim. The game's
-still slides up in a bracketed plate, and a panel comes in from the right with
-live state, stats, the blurb, an empty Configs slot, *Run* and the loader and
-Discord buttons. Run fills a progress strip, then the view falls into the core
-and cuts to black.
+While the portal is open, the game world behind it is blurred with Roblox's
+`BlurEffect`.
+
+Pick a card and the camera flies it onto the plate, where it opens up into the
+full still while the other cards fade back. A panel slides in from the right
+with live state, stats, the blurb, an empty Configs slot, *Run* and the loader
+and Discord buttons. Run fills a progress strip, then the view falls into the
+core and cuts to black.
 
 **Console** — a rail of six sections (Combat, Movement, Parkour, Farming,
 Visuals, Settings) beside cards of square switches, dials, choices and fields.
 `RightShift` hides and shows it.
 
-All the glow is built from stacks of near-transparent discs, because Roblox
-has no radial gradient. That is what keeps the falloff soft instead of
-showing hard rings.
+## Textures
+
+Smooth light can't be built from Roblox frames, so the black hole, glow,
+flare, smoke and *Not available* card are pre-rendered pictures embedded in
+`HAZEL_ART`. Like the rooftop still, each is written to `hazel/` once and
+loaded through `getcustomasset`. If you change one, bump `ART_VERSION` so the
+old copy on disk isn't reused.
+
+Executors without `writefile`/`getcustomasset` still work: the core and the
+glows are drawn from frames instead, as before.
+
+Animation runs every frame (it used to be capped at 30 fps).
 
 ## Notes
 
 - *Copy loader* and *Discord* copy `CONFIG.loaderText` and `CONFIG.discordUrl`,
   which are placeholders. Put your own in.
-- The five other clusters (Rift Runners and the rest) are set dressing. Their
-  panels show *Not installed*. Edit `catalogue` in the portal to change them.
+- The five other games (Rift Runners and the rest) are placeholders marked
+  *Not available*. Edit `catalogue` in the portal to rename, add or remove
+  them; the line follows them automatically.
 - The control panel is the interface only. The switches do not drive game logic
   yet; wire each callback up to your own code.
