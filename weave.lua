@@ -120,6 +120,7 @@ end
 local vimOk,vim=pcall(function() return game:GetService("VirtualInputManager") end)
 if not vimOk then vim=nil end
 local held={}
+local virtual, touches = nil, {}
 local busy=false
 local key,source=Enum.KeyCode.Q,"Q assumed"
 local vk={}
@@ -160,6 +161,117 @@ end
 local function release()
     for i=#held,1,-1 do pcall(send,held[i],false) end
     table.clear(held)
+    if virtual then
+        for id,pos in pairs(touches) do
+            pcall(function() virtual:SendTouch(id,Enum.UserInputState.End,pos) end)
+            touches[id]=nil
+        end
+    end
+end
+local function getVirtual()
+    if virtual then return virtual end
+    local ok,result=pcall(function()
+        local v=UIS:CreateVirtualInput()
+        assert(v,"Virtual input unavailable")
+        v.ScreenInsets=Enum.ScreenInsets.None
+        return v
+    end)
+    if ok then virtual=result end
+    return virtual
+end
+local function touchBegin(id,pos)
+    assert(virtual,"Virtual touch unavailable")
+    virtual:SendTouch(id,Enum.UserInputState.Begin,pos)
+    touches[id]=pos
+end
+local function touchMove(id,pos)
+    assert(touches[id],"Touch was released")
+    virtual:SendTouch(id,Enum.UserInputState.Change,pos)
+    touches[id]=pos
+end
+local function visibleInGui(obj)
+    local cur=obj
+    while cur and cur~=pg do
+        if cur:IsA("GuiObject") and not cur.Visible then return false end
+        if cur:IsA("ScreenGui") and not cur.Enabled then return false end
+        cur=cur.Parent
+    end
+    return cur==pg
+end
+local function screenCenter(obj)
+    local pos=obj.AbsolutePosition+obj.AbsoluteSize*.5
+    local screen=obj:FindFirstAncestorWhichIsA("ScreenGui")
+    if screen and not screen.IgnoreGuiInset then
+        local ok,inset=pcall(function() return game:GetService("GuiService"):GetGuiInset() end)
+        if ok then pos=pos+inset end
+    end
+    return pos
+end
+local function findTouchControls(direction)
+    local generic,directional,stick=nil,nil,nil
+    for _,obj in ipairs(pg:GetDescendants()) do
+        if not obj:IsDescendantOf(gui) and obj:IsA("GuiObject") and visibleInGui(obj)
+            and obj.AbsoluteSize.X>8 and obj.AbsoluteSize.Y>8 then
+            local name=string.lower(obj.Name):gsub("[^%a]","")
+            if name=="thumbstickframe" then stick=obj end
+            if obj:IsA("GuiButton") and obj.Interactable then
+                local text=obj:IsA("TextButton") and string.lower(obj.Text):gsub("[^%a]","") or ""
+                local function dodgeName(n)
+                    return n:find("dodge",1,true) or n:find("evade",1,true)
+                end
+                if dodgeName(name) or dodgeName(text) then
+                    if name:find(direction,1,true) or text:find(direction,1,true) then
+                        directional=obj
+                    elseif not (name:find("left",1,true) or name:find("right",1,true)
+                        or name:find("back",1,true) or text:find("left",1,true)
+                        or text:find("right",1,true) or text:find("back",1,true)) then
+                        generic=obj
+                    end
+                end
+            end
+        end
+    end
+    return directional,generic,stick
+end
+local function mobileInput(choice,humanoid)
+    assert(getVirtual(),"Virtual touch unavailable on this client")
+    local directional,generic,stick=findTouchControls(choice.name)
+    local button=directional or generic
+    assert(button,"No visible dodge button found")
+    local buttonPos=screenCenter(button)
+    local mode=directional and "directional button" or "game default"
+    if not directional then
+        local move=flat(humanoid.MoveDirection)
+        if move.Magnitude>.1 and move.Unit:Dot(choice.v)>.7 then
+            mode="current movement"
+        elseif stick then
+            local center=screenCenter(stick)
+            local size=stick.AbsoluteSize
+            local radius=math.min(size.X,size.Y)*.28
+            local occupied=false
+            for _,input in ipairs(UIS:GetTouches()) do
+                local p=Vector2.new(input.Position.X,input.Position.Y)
+                if math.abs(p.X-center.X)<=size.X*.5 and math.abs(p.Y-center.Y)<=size.Y*.5 then
+                    occupied=true
+                end
+            end
+            if not occupied and radius>=8 then
+                local offset=choice.name=="left" and Vector2.new(-radius,0)
+                    or choice.name=="right" and Vector2.new(radius,0) or Vector2.new(0,radius)
+                touchBegin(901,center)
+                task.wait()
+                if not enabled or not alive then return end
+                touchMove(901,center+offset)
+                task.wait()
+                mode="virtual stick"
+            end
+        end
+    end
+    if not enabled or not alive then return end
+    touchBegin(902,buttonPos)
+    task.wait(.09)
+    log("touchDodgeAttempt",{direction=choice.name,mode=mode})
+    status.Text="Touch dodge sent · "..mode
 end
 local lastDodge,lastChoice=-math.huge,nil
 local function choose(mine,attacker)
@@ -180,7 +292,7 @@ local function choose(mine,attacker)
     local away=flat(origin-attacker.Position)
     local best,score=nil,-math.huge
     for _,o in ipairs(options) do
-        if o.key~=key and not UIS:IsKeyDown(o.op) then
+        if UIS.TouchEnabled or (o.key~=key and not UIS:IsKeyDown(o.op)) then
             local wall=workspace:Raycast(origin,o.v*4.5,params)
             local head=workspace:Raycast(origin+Vector3.new(0,1.5,0),o.v*4.5,params)
             local dest=origin+o.v*4
@@ -205,7 +317,7 @@ local function choose(mine,attacker)
     return best
 end
 local function dodge(attacker)
-    if UIS.TouchEnabled or not UIS.KeyboardEnabled then return false end
+    if not UIS.TouchEnabled and not UIS.KeyboardEnabled then return false end
     if not enabled or busy or UIS:GetFocusedTextBox() or os.clock()-lastDodge<.7 then return end
     local h,mine=info(me)
     if not h or h.Health<=0 or h.Sit or not attacker.Parent then return end
@@ -216,6 +328,10 @@ local function dodge(attacker)
     task.spawn(function()
         local ok,err=pcall(function()
             if not alive or not enabled then return end
+            if UIS.TouchEnabled then
+                mobileInput(choice,h)
+                return
+            end
             for _,k in ipairs({choice.key,key}) do
                 if not UIS:IsKeyDown(k) then
                     send(k,true)
@@ -410,7 +526,8 @@ on(Run.Heartbeat,function(dt)
     end
 end)
 local function inputAllowed()
-    return not UIS.TouchEnabled and UIS.KeyboardEnabled
+    if UIS.TouchEnabled then return getVirtual()~=nil end
+    return UIS.KeyboardEnabled
 end
 local function pauseInput(message)
     enabled=false
@@ -419,25 +536,28 @@ local function pauseInput(message)
     status.Text=message
 end
 on(UIS.LastInputTypeChanged,function(kind)
-    if kind==Enum.UserInputType.Touch then
-        pauseInput("Touch controls detected · automatic keyboard input paused. Recording continues.")
+    if kind==Enum.UserInputType.Touch and not UIS.TouchEnabled then
+        pauseInput("Touch detected · input paused.")
     end
 end)
 on(UIS:GetPropertyChangedSignal("TouchEnabled"),function()
-    if UIS.TouchEnabled then
-        pauseInput("Touch controls detected · automatic keyboard input paused. Recording continues.")
-    end
+    release()
+    if not inputAllowed() then pauseInput("Input unavailable · recording continues.") end
 end)
+local function monitoringText()
+    if UIS.TouchEnabled then return "Touch monitoring · native dodge button required" end
+    return "Monitoring · "..key.Name.." ("..source..")"
+end
 on(toggle.Activated,function()
     if not inputAllowed() then
-        pauseInput("Touch or non-keyboard device · recording only. Automatic keyboard input can hide touch controls.")
+        pauseInput("Input unavailable · recording continues.")
         return
     end
     enabled=not enabled
     if not enabled then release() end
     if enabled then refresh() end
     toggle.Text=enabled and "Disable" or "Enable"
-    status.Text=enabled and ("Monitoring · "..key.Name.." ("..source..")") or "Disabled · recording continues"
+    status.Text=enabled and monitoringText() or "Disabled · recording continues"
 end)
 on(mark.Activated,function() capture("manual") status.Text="Saving incident…" end)
 on(copy.Activated,function()
@@ -475,9 +595,9 @@ refresh()
 if inputAllowed() then
     enabled=true
     toggle.Text="Disable"
-    status.Text="Monitoring · "..key.Name.." ("..source..")"
+    status.Text=monitoringText()
 else
-    pauseInput("Touch or non-keyboard device · recording only. Touch controls are preserved.")
+    pauseInput("Input unavailable · recording continues.")
 end
 task.delay(3,function() if alive and enabled then refresh() end end)
 
