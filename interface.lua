@@ -413,6 +413,11 @@ border(minimize, C.line, 0.15)
 hover(minimize, C.raised, C.line)
 label(stage, "INTERFACE PORTAL", 25, 66, 410, 21, 11, C.blue, true)
 
+local orbit = {}
+for i = 1, 44 do
+    local d = box(stage, UDim2.fromOffset(0, 0), UDim2.fromOffset(5, 1), C.blue, 0.48)
+    orbit[i] = d
+end
 local hero = box(stage, UDim2.fromOffset(33, 135), UDim2.fromOffset(440, 226), C.panel)
 hero.ClipsDescendants = true
 round(hero, 10)
@@ -457,6 +462,14 @@ for layer = 1, 2 do
     end
 end
 box(scene, UDim2.fromOffset(0, 203), UDim2.fromOffset(456, 40), Color3.fromRGB(9, 17, 38))
+local tiles = {}
+for y = 0, 5 do
+    for x = 0, 7 do
+        local tile = box(hero, UDim2.fromOffset(x * 55, y * 38), UDim2.fromOffset(56, 39),
+            Color3.fromRGB(28 + rng:NextInteger(0, 12), 43, 82), 0)
+        table.insert(tiles, {object = tile, delay = math.sqrt((x - 3.5)^2 + (y - 2.5)^2) * 0.055})
+    end
+end
 local sweep = box(hero, UDim2.fromOffset(-70, -30), UDim2.fromOffset(26, 310), C.light, 0.94)
 sweep.Rotation = 22
 label(hero, "MIDNIGHT SKY", 13, 194, 220, 25, 12, C.light, true)
@@ -556,6 +569,11 @@ on(RunService.RenderStepped, function(dt)
     if pending < 1 / 30 then return end
     elapsed = elapsed + pending
     pending = 0
+    for i, d in ipairs(orbit) do
+        local angle = i / #orbit * math.pi * 2 + elapsed * 0.24
+        d.Position = UDim2.fromOffset(253 + math.cos(angle) * 248, 248 + math.sin(angle) * 139)
+        d.Rotation = math.deg(math.atan2(139 * math.cos(angle), -248 * math.sin(angle)))
+    end
     scene.Position = UDim2.fromOffset(-8 + math.sin(elapsed * 0.65) * 3, -6 + math.cos(elapsed * 0.7) * 2)
     sweep.Position = UDim2.fromOffset(-70 + (elapsed * 65) % 570, -30)
     for i = 1, #skyStars do
@@ -573,6 +591,14 @@ end)
 tween(lineFill, 1.25, {Size = UDim2.fromScale(1, 1)})
 task.delay(1.35, function()
     if not portal.Parent then return end
+    for _, tile in ipairs(tiles) do
+        task.delay(tile.delay, function()
+            if tile.object.Parent then
+                local t = tween(tile.object, 0.36, {BackgroundTransparency = 1})
+                t.Completed:Once(function() tile.object:Destroy() end)
+            end
+        end)
+    end
     tween(splashGroup, 0.25, {GroupTransparency = 1})
     tween(splash, 0.35, {BackgroundTransparency = 1})
     task.delay(0.36, function() if splash.Parent then splash:Destroy() end end)
