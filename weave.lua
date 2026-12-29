@@ -51,7 +51,7 @@ local close=button("×",300,6,28)
 local toggle=button("Disable",12,44,150)
 local mark=button("Mark event",174,44,154)
 local copy=button("Copy trace",12,80,150)
-local hide=button("Hide",174,80,154)
+local bind=button("Set dodge button",174,80,154)
 local status=label("Starting…",12,120,316,88)
 status.TextYAlignment=Enum.TextYAlignment.Top
 local reopen=make("TextButton",gui,{Position=UDim2.new(0,12,.5,-18),Size=UDim2.fromOffset(42,36),
@@ -120,7 +120,6 @@ end
 local vimOk,vim=pcall(function() return game:GetService("VirtualInputManager") end)
 if not vimOk then vim=nil end
 local held={}
-local virtual, touches = nil, {}
 local busy=false
 local key,source=Enum.KeyCode.Q,"Q assumed"
 local vk={}
@@ -161,34 +160,9 @@ end
 local function release()
     for i=#held,1,-1 do pcall(send,held[i],false) end
     table.clear(held)
-    if virtual then
-        for id,pos in pairs(touches) do
-            pcall(function() virtual:SendTouch(id,Enum.UserInputState.End,pos) end)
-            touches[id]=nil
-        end
-    end
+
 end
-local function getVirtual()
-    if virtual then return virtual end
-    local ok,result=pcall(function()
-        local v=UIS:CreateVirtualInput()
-        assert(v,"Virtual input unavailable")
-        v.ScreenInsets=Enum.ScreenInsets.None
-        return v
-    end)
-    if ok then virtual=result end
-    return virtual
-end
-local function touchBegin(id,pos)
-    assert(virtual,"Virtual touch unavailable")
-    virtual:SendTouch(id,Enum.UserInputState.Begin,pos)
-    touches[id]=pos
-end
-local function touchMove(id,pos)
-    assert(touches[id],"Touch was released")
-    virtual:SendTouch(id,Enum.UserInputState.Change,pos)
-    touches[id]=pos
-end
+-- Discover the game's own dodge button without changing touch or keyboard mode.
 local function visibleInGui(obj)
     local cur=obj
     while cur and cur~=pg do
@@ -198,80 +172,42 @@ local function visibleInGui(obj)
     end
     return cur==pg
 end
-local function screenCenter(obj)
-    local pos=obj.AbsolutePosition+obj.AbsoluteSize*.5
-    local screen=obj:FindFirstAncestorWhichIsA("ScreenGui")
-    if screen and not screen.IgnoreGuiInset then
-        local ok,inset=pcall(function() return game:GetService("GuiService"):GetGuiInset() end)
-        if ok then pos=pos+inset end
-    end
-    return pos
-end
+local boundButton,awaitBind=nil,false
 local function findTouchControls(direction)
-    local generic,directional,stick=nil,nil,nil
+    if boundButton and boundButton.Parent and visibleInGui(boundButton) then
+        return nil,boundButton
+    end
+    local generic,directional=nil,nil
     for _,obj in ipairs(pg:GetDescendants()) do
-        if not obj:IsDescendantOf(gui) and obj:IsA("GuiObject") and visibleInGui(obj)
-            and obj.AbsoluteSize.X>8 and obj.AbsoluteSize.Y>8 then
+        if not obj:IsDescendantOf(gui) and obj:IsA("GuiButton") and visibleInGui(obj)
+            and obj.Interactable and obj.AbsoluteSize.X>8 and obj.AbsoluteSize.Y>8 then
             local name=string.lower(obj.Name):gsub("[^%a]","")
-            if name=="thumbstickframe" then stick=obj end
-            if obj:IsA("GuiButton") and obj.Interactable then
-                local text=obj:IsA("TextButton") and string.lower(obj.Text):gsub("[^%a]","") or ""
-                local function dodgeName(n)
-                    return n:find("dodge",1,true) or n:find("evade",1,true)
-                end
-                if dodgeName(name) or dodgeName(text) then
-                    if name:find(direction,1,true) or text:find(direction,1,true) then
-                        directional=obj
-                    elseif not (name:find("left",1,true) or name:find("right",1,true)
-                        or name:find("back",1,true) or text:find("left",1,true)
-                        or text:find("right",1,true) or text:find("back",1,true)) then
-                        generic=obj
-                    end
+            local txt=obj:IsA("TextButton") and string.lower(obj.Text):gsub("[^%a]","") or ""
+            if name:find("dodge",1,true) or name:find("evade",1,true)
+                or txt:find("dodge",1,true) or txt:find("evade",1,true) then
+                if name:find(direction,1,true) or txt:find(direction,1,true) then
+                    directional=obj
+                elseif not (name:find("left",1,true) or name:find("right",1,true)
+                    or name:find("back",1,true) or txt:find("left",1,true)
+                    or txt:find("right",1,true) or txt:find("back",1,true)) then
+                    generic=obj
                 end
             end
         end
     end
-    return directional,generic,stick
+    return directional,generic
 end
 local function mobileInput(choice,humanoid)
-    assert(getVirtual(),"Virtual touch unavailable on this client")
-    local directional,generic,stick=findTouchControls(choice.name)
+    assert(type(firesignal)=="function","Executor cannot activate native buttons")
+    local directional,generic=findTouchControls(choice.name)
     local button=directional or generic
-    assert(button,"No visible dodge button found")
-    local buttonPos=screenCenter(button)
-    local mode=directional and "directional button" or "game default"
-    if not directional then
-        local move=flat(humanoid.MoveDirection)
-        if move.Magnitude>.1 and move.Unit:Dot(choice.v)>.7 then
-            mode="current movement"
-        elseif stick then
-            local center=screenCenter(stick)
-            local size=stick.AbsoluteSize
-            local radius=math.min(size.X,size.Y)*.28
-            local occupied=false
-            for _,input in ipairs(UIS:GetTouches()) do
-                local p=Vector2.new(input.Position.X,input.Position.Y)
-                if math.abs(p.X-center.X)<=size.X*.5 and math.abs(p.Y-center.Y)<=size.Y*.5 then
-                    occupied=true
-                end
-            end
-            if not occupied and radius>=8 then
-                local offset=choice.name=="left" and Vector2.new(-radius,0)
-                    or choice.name=="right" and Vector2.new(radius,0) or Vector2.new(0,radius)
-                touchBegin(901,center)
-                task.wait()
-                if not enabled or not alive then return end
-                touchMove(901,center+offset)
-                task.wait()
-                mode="virtual stick"
-            end
-        end
-    end
-    if not enabled or not alive then return end
-    touchBegin(902,buttonPos)
-    task.wait(.09)
-    log("touchDodgeAttempt",{direction=choice.name,mode=mode})
-    status.Text="Touch dodge sent · "..mode
+    assert(button,"No named visible dodge button found")
+    -- Fire one native signal only to avoid triggering a double dodge.
+    firesignal(button.Activated)
+    log("touchDodgeAttempt",{direction=directional and choice.name or "game default",
+        button=button.Name})
+    status.Text=directional and ("Native button sent · "..choice.name)
+        or "Native dodge sent · game chooses direction"
 end
 local lastDodge,lastChoice=-math.huge,nil
 local function choose(mine,attacker)
@@ -322,7 +258,11 @@ local function dodge(attacker)
     local h,mine=info(me)
     if not h or h.Health<=0 or h.Sit or not attacker.Parent then return end
     local choice=choose(mine,attacker)
-    if not choice then log("dodgeSkipped",{reason="No clear supported path"}) return end
+    if not choice then
+        log("dodgeSkipped",{reason="No clear supported path"})
+        status.Text="Dodge skipped · no clear path"
+        return
+    end
     busy=true
     lastDodge,lastChoice=os.clock(),choice.name
     task.spawn(function()
@@ -345,9 +285,9 @@ local function dodge(attacker)
         release()
         busy=false
         if not ok and alive then
-            enabled=false
-            toggle.Text="Enable"
-            status.Text="Input failed · "..tostring(err):sub(1,100)
+            log("dodgeFailed",{reason=tostring(err)})
+            status.Text="Dodge failed · "..tostring(err):sub(1,100)
+            capture("dodge failed")
         end
     end)
     return true
@@ -470,14 +410,26 @@ local function evaluateCues()
                         if #recent>100 then table.remove(recent,1) end
                         log("candidate",{actor=actor(p),id=cue.id,distance=d,facing=facing,priority=cue.priority})
                     end
-                    local ready=d<=4.2 or contact<=.18 or age>=.2
+                    local ready=d<=4.2 or contact<=.18 or age>=.2 or (cue.action and d<=6 and closing>2)
                     if ready then
                         local score=facing*2-d/8.5+math.min(4,math.max(0,closing))*.15
                         local params=RaycastParams.new()
                         params.FilterType=Enum.RaycastFilterType.Exclude
                         params.FilterDescendantsInstances={me.Character,cue.character}
-                        if score>bestScore and not workspace:Raycast(root.Position,delta,params) then
-                            best,bestScore=cue,score
+                        if score>bestScore then
+                            -- Other avatars should not be mistaken for a wall.
+                            local excluded={me.Character,cue.character}
+                            for _,other in ipairs(Players:GetPlayers()) do
+                                if other.Character then table.insert(excluded,other.Character) end
+                            end
+                            params.FilterDescendantsInstances=excluded
+                            local obstruction=workspace:Raycast(root.Position,delta,params)
+                            if not obstruction then
+                                best,bestScore=cue,score
+                            elseif not cue.blockLogged then
+                                cue.blockLogged=true
+                                log("cueBlocked",{id=cue.id,part=obstruction.Instance.Name})
+                            end
                         end
                     end
                 end
@@ -526,7 +478,7 @@ on(Run.Heartbeat,function(dt)
     end
 end)
 local function inputAllowed()
-    if UIS.TouchEnabled then return getVirtual()~=nil end
+    if UIS.TouchEnabled then return true end
     return UIS.KeyboardEnabled
 end
 local function pauseInput(message)
@@ -545,7 +497,9 @@ on(UIS:GetPropertyChangedSignal("TouchEnabled"),function()
     if not inputAllowed() then pauseInput("Input unavailable · recording continues.") end
 end)
 local function monitoringText()
-    if UIS.TouchEnabled then return "Touch monitoring · native dodge button required" end
+    if UIS.TouchEnabled then
+        return type(firesignal)=="function" and "Touch monitoring · native button activation" or "Touch monitoring · button activation unavailable"
+    end
     return "Monitoring · "..key.Name.." ("..source..")"
 end
 on(toggle.Activated,function()
@@ -573,7 +527,29 @@ on(copy.Activated,function()
         Text="Close",ZIndex=11})
     dismiss.Activated:Connect(function() box:Destroy() end)
 end)
-on(hide.Activated,function() panel.Visible=false reopen.Visible=true end)
+on(bind.Activated,function()
+    if not UIS.TouchEnabled then status.Text="Touch binding is for mobile." return end
+    awaitBind=true
+    status.Text="Tap the game's dodge button once."
+end)
+on(UIS.InputBegan,function(input)
+    if not awaitBind or input.UserInputType~=Enum.UserInputType.Touch then return end
+    local pos=input.Position
+    local objects=pg:GetGuiObjectsAtPosition(pos.X,pos.Y)
+    for _,obj in ipairs(objects) do
+        local cur=obj
+        while cur and cur~=pg do
+            if cur:IsA("GuiButton") and not cur:IsDescendantOf(gui) and visibleInGui(cur) then
+                boundButton=cur
+                awaitBind=false
+                status.Text="Dodge button set · "..cur.Name
+                log("dodgeButtonBound",{name=cur.Name})
+                return
+            end
+            cur=cur.Parent
+        end
+    end
+end)
 on(reopen.Activated,function() panel.Visible=true reopen.Visible=false end)
 on(close.Activated,function() gui:Destroy() end)
 local cameraConn
