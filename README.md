@@ -99,16 +99,17 @@ picture, one bar of facts slides up, in three parts:
 
 Run fills a progress strip, then the view falls into the core.
 
-**Console**: a dark window in monospace, with two tabs across the top and a
-lit underline that slides to the chosen one. `RightShift` hides it, it can be
-dragged by its top, and it scales down to fit small screens.
+**Console**: a dark window in monospace. The six sections are tabs across the
+top, with a lit underline that slides to the chosen one. `RightShift` hides
+it, it can be dragged by its top, and it scales down to fit small screens.
 
-- **Combat** holds the one feature, **auto dodge**, with a plain **ON / OFF**
-  switch. The lit half is the one running, and the state reads *running* or
-  *paused* beside it. Nothing is drawn over your screen — that switch is the
-  only control.
-- **Window** is the console's own settings: animations, drifting dust, edge
-  glow and window size, then the hide key, *forget my key* and *close hazel*.
+**Combat** holds the one feature, **auto dodge**, in a card down the left side
+with a plain **ON / OFF** switch. The lit half is the one running, and the
+state reads *running* or *paused* beside it. Nothing is drawn over your screen
+— that switch is the only control.
+
+The other five sections are deliberately empty, waiting on whatever gets
+built next.
 
 ## Textures
 

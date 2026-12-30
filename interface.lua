@@ -1799,7 +1799,7 @@ gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.DisplayOrder = 40
 gui.Parent = playerGui
 
-local CW, CH = 640, 356
+local CW, CH = 780, 520
 local HEAD = 128
 
 local motion = true
@@ -1895,15 +1895,19 @@ local hideChip = headChip("—", -44, 11)
 
 -- tabs: one pill bar, a lit pill slides under the chosen page
 local navOrder = {
-    {name = "Combat", note = "Auto dodge"},
-    {name = "Window", note = "Interface and session"},
+    {name = "Combat",   note = "Auto dodge"},
+    {name = "Movement", note = "Traversal and speed"},
+    {name = "Parkour",  note = "Rooftops and vaults"},
+    {name = "Farming",  note = "Loops and payouts"},
+    {name = "Visuals",  note = "ESP, chams and overlays"},
+    {name = "Settings", note = "Interface and session"},
 }
 local barX, barY, barW, barH = 20, 64, CW - 40, 38
 local bar = pane(shell, barX, barY, barW, barH, T.void, 0.45)
 bar.ZIndex = 10
 round(bar, 5)
 ring(bar, T.hair, 0.2)
-local tabW = 132
+local tabW = (barW - 8) / #navOrder
 local tick = pane(bar, 4, 4, tabW, barH - 8, T.raised, 0.2)
 tick.ZIndex = 11
 round(tick, 4)
@@ -1939,7 +1943,8 @@ local stage = pane(shell, 0, stageTop, CW, stageH, T.void, 1)
 stage.ZIndex = 10
 stage.ClipsDescendants = true
 
-local colWidth = CW - 40
+local gutter = 14
+local colWidth = math.floor((CW - 40 - gutter) / 2)
 
 local pages = {}
 local function newPage(name)
@@ -1947,9 +1952,9 @@ local function newPage(name)
     holder.ZIndex = 11
     holder.Visible = false
     local columns = {}
-    for i = 1, 1 do
+    for i = 1, 2 do
         local sf = make("ScrollingFrame", holder, {
-            Position = UDim2.fromOffset(20, 6),
+            Position = UDim2.fromOffset(20 + (i - 1) * (colWidth + gutter), 6),
             Size = UDim2.new(0, colWidth + 6, 1, -6),
             BackgroundTransparency = 1, BorderSizePixel = 0,
             CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
@@ -1967,7 +1972,6 @@ end
 
 -- ---------------------------------------------------------------- group
 local function newGroup(page, column, title)
-    column = 1
     page.tally[column] = page.tally[column] + 1
     local card = pane(page.columns[column], 0, 0, colWidth, 0, T.panel)
     card.Size = UDim2.new(1, 0, 0, 0)
@@ -2187,13 +2191,13 @@ local function addToggle(group, note, default, callback)
     local line = newLine(group, 98)
     local blurb = make("TextLabel", line, {
         Position = UDim2.fromOffset(14, 6), Size = UDim2.fromOffset(colWidth - 28, 28),
-        BackgroundTransparency = 1, Text = note, TextSize = 11, TextColor3 = T.faint,
+        BackgroundTransparency = 1, Text = note, TextSize = 11, TextColor3 = T.dim,
         TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 15,
     })
     applyFont(blurb, "mono")
 
-    local segW, segH, segY = 176, 38, 44
+    local segW, segH, segY = 160, 36, 44
     local seg = pane(line, 14, segY, segW, segH, T.void, 0.3)
     seg.ZIndex = 15
     round(seg, 7)
@@ -2394,39 +2398,15 @@ end
 local combat = newPage("Combat")
 do
     local a = newGroup(combat, 1, "auto dodge")
-    addToggle(a, "Reads incoming swings and takes you out of the way. This switch is the only "
-        .. "control: nothing is drawn over your screen.", true, function(value)
+    addToggle(a, "Reads incoming swings and takes you out of the way.", true, function(value)
         -- auto dodge goes here; value is true when it should be running
     end)
-    addNote(a, "hazel does one thing, and does it properly.")
+    addNote(a, "the only control — nothing is drawn over your screen.")
 end
 
-local window = newPage("Window")
-do
-    local a = newGroup(window, 1, "interface")
-    addSwitch(a, "Animations", true, function(v) motion = v end)
-    addSwitch(a, "Drifting dust", true, function(v)
-        grain = v
-        for _, s in ipairs(specks) do s.object.Visible = v end
-    end)
-    addSwitch(a, "Edge glow", true, function(v) bleed.Visible = v end)
-    addDial(a, "Window size", 70, 120, 100, "%", 0, function(v)
-        shell.Size = UDim2.fromOffset(math.floor(CW * v / 100), math.floor(CH * v / 100))
-    end)
-
-    local b = newGroup(window, 1, "session")
-    addChoice(b, "Hide key", {"RightShift", "RightControl", "Insert", "F4"}, 1)
-    addNote(b, "your key is stored locally at " .. CONFIG.keyFile)
-    addAction(b, "forget my key", function()
-        if type(delfile) == "function" then pcall(delfile, CONFIG.keyFile) end
-        move(keyDot, 0.2, {BackgroundColor3 = T.bad})
-        move(keyLabel, 0.2, {TextColor3 = T.bad})
-        keyLabel.Text = "key forgotten"
-    end)
-    addAction(b, "close hazel", function()
-        move(shellScale, 0.24, {Scale = 0})
-        task.delay(0.28, function() if gui.Parent then gui:Destroy() end end)
-    end)
+-- the rest of the sections are empty on purpose
+for _, entry in ipairs(navOrder) do
+    if entry.name ~= "Combat" then newPage(entry.name) end
 end
 
 -- ---------------------------------------------------------------- switching
