@@ -46,7 +46,7 @@ local function button(t,x,y,w)
     make("UICorner",b,{CornerRadius=UDim.new(0,6)})
     return b
 end
-label("Hazel · Weave",12,6,240,30).TextSize=17
+label("Hazel · Predictive Weave",12,6,240,30).TextSize=17
 local close=button("×",300,6,28)
 local toggle=button("Disable",12,44,150)
 local mark=button("Mark event",174,44,154)
@@ -255,6 +255,7 @@ local function resolveBack()
 end
 local virtual,activeTouch=nil,nil
 local nativeUnavailable=false
+local misses=0
 local lastWeave=-math.huge
 local function stopNative()
     local touch=activeTouch
@@ -413,11 +414,13 @@ local function dodge(attacker)
                 end
                 local observed=mobileInput(choice,h)
                 if not observed then
-                    nativeUnavailable=true
+                    misses=misses+1
+                    nativeUnavailable=misses>=2
                     mobileAlert(choice)
                     status.Text="Native touch unconfirmed · tap highlighted dodge"
                     capture("native input unconfirmed")
                 else
+                    misses=0
                     status.Text="Back weave observed"
                 end
                 return
@@ -449,7 +452,37 @@ local function dodge(attacker)
     return true
 end
 local recent,learned,locomotion={},{},{}
+-- Estimated windows from recorded cue/damage pairs, in seconds.
+-- These are observations, not guaranteed hit times.
+local windup={
+    ["136670414055682"]=.718, ["79876180414911"]=.898,
+    ["135874630542413"]=.900
+}
+local function predict(id,age,d,facing,closing,lateral,speed)
+    if speed<=0 or facing<.4 or d>11 then return false end
+    local slow=windup[id]
+    local horizon=.24
+    if slow then
+        local impact=slow*1.04/speed
+        if age<impact-.26 or age>=impact then return false end
+        horizon=math.min(horizon,impact-age)
+    elseif age>.32 then
+        return false
+    end
+    if d<=3.8 then return true end
+    if facing<.65 then return false end
+    if d<=5.5 then return true end
+    local range=(id=="92190420950241" and 7.5 or 6.5)
+    if facing>=.88 and d<=range and closing>=-2 then return true end
+    if closing<2 or facing<.76 then return false end
+    local t=math.min(horizon,d*closing/(closing*closing+lateral*lateral))
+    local predicted=math.sqrt((d-closing*t)^2+(lateral*t)^2)
+    return predicted<=range
+end
 local watched,cues={},{}
+local evaluateCues
+local lastThreat
+
 local function clear(p)
     cues[p]=nil
     if watched[p] then
@@ -470,6 +503,13 @@ local function watch(p,c)
             local prev=h.Health
             table.insert(cons,h.HealthChanged:Connect(function(value)
                 if value<prev-.1 then
+                    local stamp=os.clock()
+                    local r=lastThreat
+                    if r and stamp-r.sent<=1 then
+                        log("timing",{id=r.id,actor=r.actor,cueToDamageMs=math.round((stamp-r.start)*1000),
+                            decisionToDamageMs=math.round((stamp-r.sent)*1000)})
+                        lastThreat=nil
+                    end
                     log("damage",{before=prev,after=value})
                     capture("damage")
                     local best,score=nil,math.huge
@@ -510,10 +550,11 @@ local function watch(p,c)
             local priority=track.Priority.Name
             local action=priority=="Action" or priority=="Action2" or priority=="Action3" or priority=="Action4"
             if not action then return end
-            if cues[p] and cues[p].action and not action and os.clock()-cues[p].t<.65 then return end
+            if id=="95806400781357" or id=="71419197088008" then return end
             cues[p]={id=id,t=os.clock(),root=root,character=c,track=track,action=action,priority=priority,
                 logged=false,used=false}
             log("cue",{actor=actor(p),id=id,priority=priority,distance=d})
+            if evaluateCues then evaluateCues() end
         end))
     end)
 end
@@ -540,7 +581,7 @@ for _,pair in ipairs({{UIS.InputBegan,"Down"},{UIS.InputEnded,"Up"}}) do
     end)
 end
 -- Recheck active cues as distance and facing change after the animation begins.
-local function evaluateCues()
+evaluateCues=function()
     if not enabled or busy or awaitBind or UIS:GetFocusedTextBox() then return end
     local h,mine=info(me)
     if not h or h.Health<=0 or h.Sit then return end
@@ -548,28 +589,25 @@ local function evaluateCues()
     local best,bestScore=nil,-math.huge
     for p,cue in pairs(cues) do
         local age=now-cue.t
-        if age>.55 or p.Character~=cue.character or not cue.root.Parent or not cue.track.IsPlaying then
+        if age>(windup[cue.id] and 1.5 or .32) or p.Character~=cue.character or not cue.root.Parent or not cue.track.IsPlaying then
             cues[p]=nil
-        elseif not cue.used then
+        elseif not cue.used and now>=(cue.retryAt or 0) and now>=math.max(lastDodge,lastWeave)+.7 then
             local root=cue.root
             local delta=mine.Position-root.Position
             local d=delta.Magnitude
-            if d>.01 and d<=10 and math.abs(delta.Y)<=7 then
+            if d>.01 and d<=11 and math.abs(delta.Y)<=7 then
                 local facing=root.CFrame.LookVector:Dot(delta.Unit)
-                local closing=(root.AssemblyLinearVelocity-mine.AssemblyLinearVelocity):Dot(delta.Unit)
-                local contact=closing>1 and math.max(0,(d-3)/closing) or math.huge
-                local credible=cue.action or (learned[cue.id] or 0)>=3
-                    or (cue.priority=="Core" and facing>=.7 and closing>=4 and d<=7.5)
-                if credible and facing>=.4 then
+                local relative=root.AssemblyLinearVelocity-mine.AssemblyLinearVelocity
+                local closing=relative:Dot(delta.Unit)
+                local lateral=(relative-delta.Unit*closing).Magnitude
+                if facing>=.4 then
                     if not cue.logged then
                         cue.logged=true
                         table.insert(recent,{id=cue.id,t=cue.t,d=d,facing=facing})
                         if #recent>100 then table.remove(recent,1) end
                         log("candidate",{actor=actor(p),id=cue.id,distance=d,facing=facing,priority=cue.priority})
                     end
-                    local ready=d<=3.8 or contact<=.18
-                        or (cue.action and facing>=.7 and closing>=3 and contact<=.42)
-                        or (cue.action and d<=5.5 and facing>=.65 and age<=.4)
+                    local ready=predict(cue.id,age,d,facing,closing,lateral,cue.track.Speed)
                     if ready then
                         local score=facing*2-d/8.5+math.min(4,math.max(0,closing))*.15
                         local params=RaycastParams.new()
@@ -596,17 +634,19 @@ local function evaluateCues()
         end
     end
     if best then
-        if now-math.max(lastDodge,lastWeave)>=.7 then
-            log("threat",{id=best.id,age=now-best.t,priority=best.priority})
-            if dodge(best.root) then best.used=true end
+        local who=Players:GetPlayerFromCharacter(best.character)
+        local name=who and actor(who) or "unknown"
+        local ms=math.round((now-best.t)*1000)
+        if dodge(best.root) then
+            best.used=true
+            lastThreat={id=best.id,actor=name,start=best.t,sent=now}
+            log("threat",{id=best.id,actor=name,cueToDecisionMs=ms,priority=best.priority})
+        else
+            best.retryAt=now+.06
         end
     end
 end
-local cueClock=0
-on(Run.Heartbeat,function(dt)
-    cueClock=cueClock+dt
-    if cueClock>=.03 then cueClock=0 evaluateCues() end
-end)
+on(Run.Heartbeat,evaluateCues)
 local tickClock=0
 on(Run.Heartbeat,function(dt)
     tickClock=tickClock+dt
@@ -668,7 +708,7 @@ on(toggle.Activated,function()
         return
     end
     enabled=not enabled
-    if enabled then nativeUnavailable=false end
+    if enabled then nativeUnavailable=false misses=0 end
     if not enabled then release() stopNative() end
     if enabled then refresh() end
     toggle.Text=enabled and "Disable" or "Enable"
@@ -691,6 +731,7 @@ on(testButton.Activated,function()
     busy=false
     if not alive then return end
     nativeUnavailable=not (ok and result)
+    if not nativeUnavailable then misses=0 end
     log("signalTestResult",{ok=not nativeUnavailable,error=not ok and tostring(result) or nil})
     status.Text=not ok and tostring(result):sub(1,100) or
         (result and "Back weave observed" or "No confirmed weave · alerts only")
@@ -700,7 +741,7 @@ local exportFrame
 local function shortTrace(trace)
     local out={}
     local important={
-        cue=true,candidate=true,threat=true,damage=true,correlation=true,
+        timing=true,cue=true,candidate=true,threat=true,damage=true,correlation=true,
         moveDodge=true,moveResult=true,dodgeAlert=true,dodgeFailed=true,dodgeSkipped=true,dodgeAttempt=true,
         nativeKeyCheck=true,nativeDodgeCheck=true,touchDodgeAttempt=true,dodgeButtonBound=true,dodgeButtonInput=true,
         dodgeButtonEvent=true,bindHitTest=true,boundAction=true,
@@ -835,6 +876,7 @@ on(UIS.InputBegan,function(input)
                     table.insert(bindConnections,candidate.Activated:Connect(function()
                         if not awaitBind then return end
                         boundButton=candidate
+                        misses=0
                         nativeUnavailable=false
                         observeButton(candidate)
                         awaitBind=false
