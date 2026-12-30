@@ -172,15 +172,25 @@ local function visibleInGui(obj)
     end
     return cur==pg
 end
+local function controlAllowed(obj)
+    local cur=obj
+    while cur and cur~=pg do
+        local n=string.lower(cur.Name)
+        if n:find("thumbstick",1,true) or n:find("joystick",1,true)
+            or n:find("jump",1,true) or n:find("gift",1,true) then return false end
+        cur=cur.Parent
+    end
+    return cur==pg
+end
 local boundButton,awaitBind=nil,false
 local function findTouchControls(direction)
-    if boundButton and boundButton.Parent and visibleInGui(boundButton) then
+    if boundButton and boundButton.Parent and visibleInGui(boundButton) and controlAllowed(boundButton) then
         return nil,boundButton
     end
     local generic,directional=nil,nil
     for _,obj in ipairs(pg:GetDescendants()) do
         if not obj:IsDescendantOf(gui) and obj:IsA("GuiButton") and visibleInGui(obj)
-            and obj.Interactable and obj.AbsoluteSize.X>8 and obj.AbsoluteSize.Y>8 then
+            and controlAllowed(obj) and obj.Interactable and obj.AbsoluteSize.X>8 and obj.AbsoluteSize.Y>8 then
             local name=string.lower(obj.Name):gsub("[^%a]","")
             local txt=obj:IsA("TextButton") and string.lower(obj.Text):gsub("[^%a]","") or ""
             if name:find("dodge",1,true) or name:find("evade",1,true)
@@ -397,7 +407,7 @@ local function evaluateCues()
             local root=cue.root
             local delta=mine.Position-root.Position
             local d=delta.Magnitude
-            if d>.01 and d<=8.5 and math.abs(delta.Y)<=7 then
+            if d>.01 and d<=10 and math.abs(delta.Y)<=7 then
                 local facing=root.CFrame.LookVector:Dot(delta.Unit)
                 local closing=(root.AssemblyLinearVelocity-mine.AssemblyLinearVelocity):Dot(delta.Unit)
                 local contact=closing>1 and math.max(0,(d-3)/closing) or math.huge
@@ -410,7 +420,8 @@ local function evaluateCues()
                         if #recent>100 then table.remove(recent,1) end
                         log("candidate",{actor=actor(p),id=cue.id,distance=d,facing=facing,priority=cue.priority})
                     end
-                    local ready=d<=4.2 or contact<=.18 or age>=.2 or (cue.action and d<=6 and closing>2)
+                    local ready=d<=4.2 or contact<=.18 or age>=.2
+                        or (cue.action and facing>=.7 and closing>=4 and contact<=.35) or (cue.action and d<=6 and closing>2)
                     if ready then
                         local score=facing*2-d/8.5+math.min(4,math.max(0,closing))*.15
                         local params=RaycastParams.new()
@@ -583,23 +594,50 @@ on(bind.Activated,function()
     awaitBind=true
     status.Text="Tap the game's dodge button once."
 end)
+local bindConnections={}
+local bindSerial=0
+local function clearBindConnections()
+    for _,c in ipairs(bindConnections) do c:Disconnect() end
+    table.clear(bindConnections)
+end
 on(UIS.InputBegan,function(input)
     if not awaitBind or input.UserInputType~=Enum.UserInputType.Touch then return end
+    clearBindConnections()
+    bindSerial=bindSerial+1
+    local serial=bindSerial
     local pos=input.Position
     local objects=pg:GetGuiObjectsAtPosition(pos.X,pos.Y)
+    local seen,names={},{}
     for _,obj in ipairs(objects) do
         local cur=obj
         while cur and cur~=pg do
-            if cur:IsA("GuiButton") and not cur:IsDescendantOf(gui) and visibleInGui(cur) then
-                boundButton=cur
-                awaitBind=false
-                status.Text="Dodge button set · "..cur.Name
-                log("dodgeButtonBound",{name=cur.Name})
-                return
+            if cur:IsA("GuiButton") and not seen[cur] and not cur:IsDescendantOf(gui)
+                and visibleInGui(cur) then
+                seen[cur]=true
+                if #names<12 then table.insert(names,cur.Name) end
+                if controlAllowed(cur) and cur.Interactable then
+                    local candidate=cur
+                    table.insert(bindConnections,candidate.Activated:Connect(function()
+                        if not awaitBind then return end
+                        boundButton=candidate
+                        awaitBind=false
+                        status.Text="Dodge button set · "..candidate.Name
+                        log("dodgeButtonBound",{name=candidate.Name})
+                        clearBindConnections()
+                    end))
+                end
             end
             cur=cur.Parent
         end
     end
+    log("bindHitTest",{buttons=names})
+    status.Text="Waiting for button activation…"
+    task.delay(1,function()
+        if awaitBind and serial==bindSerial then
+            clearBindConnections()
+            status.Text="No eligible button activated · tap dodge again"
+        end
+    end)
 end)
 on(reopen.Activated,function() panel.Visible=true reopen.Visible=false end)
 on(close.Activated,function() gui:Destroy() end)
