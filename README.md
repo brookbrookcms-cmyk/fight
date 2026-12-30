@@ -99,14 +99,16 @@ picture, one bar of facts slides up, in three parts:
 
 Run fills a progress strip, then the view falls into the core.
 
-**Console**: a small, dark window in monospace holding one feature, **auto
-dodge**, with an **ON / OFF** switch. The lit half is the one that is running,
-and the state reads *dodging* or *paused* beside it. Nothing pops up over your
-screen: the switch in the window is the only control.
+**Console**: a compact, dark window in monospace. The six sections are tabs
+across the top, with a lit underline that slides to the chosen one. Below the
+tabs are cards of small square toggles, sliders, choices and fields.
+`RightShift` hides it, it can be dragged by its top, and it scales down to fit
+small screens.
 
-Under it are *forget key* and *close hazel*. `RightShift` hides the window
-(a small badge on the left brings it back), it can be dragged by its header,
-and it scales down to fit small screens.
+**Auto dodge** leads the Combat tab, in its own card with a plain **ON / OFF**
+switch: the lit half is the one running, and the state reads *running* or
+*paused* beside it. Nothing is drawn over your screen — that switch is the
+only control.
 
 ## Textures
 
@@ -128,5 +130,6 @@ glows are drawn from frames instead.
   *Not available*. Edit `catalogue` in the portal to rename, add or remove
   them; the line follows them automatically.
 - The console is the interface only. Auto dodge does not drive game logic yet:
-  put your code in `setDodge` in the console, where `value` is true when it
-  should be running.
+  put your code in its `addToggle` callback at the top of the Combat page,
+  where `value` is true when it should be running. The other switches are
+  dressing; wire each callback up the same way.
