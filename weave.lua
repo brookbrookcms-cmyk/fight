@@ -24,7 +24,7 @@ local raised = Color3.fromRGB(25,37,69)
 local white = Color3.fromRGB(232,237,252)
 local blue = Color3.fromRGB(122,162,255)
 local panel = make("Frame",gui,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),
-    Size=UDim2.fromOffset(340,220),BackgroundColor3=dark,BorderSizePixel=0})
+    Size=UDim2.fromOffset(340,258),BackgroundColor3=dark,BorderSizePixel=0})
 make("UICorner",panel,{CornerRadius=UDim.new(0,12)})
 make("UIStroke",panel,{Color=blue,Transparency=.5})
 local scale = make("UIScale",panel,{Scale=1})
@@ -32,7 +32,7 @@ local function fit()
     local cam=workspace.CurrentCamera
     if cam then
         local v=cam.ViewportSize
-        scale.Scale=math.max(.3,math.min(1,(v.X-12)/340,(v.Y-12)/220))
+        scale.Scale=math.max(.3,math.min(1,(v.X-12)/340,(v.Y-12)/258))
     end
 end
 local function label(t,x,y,w,h)
@@ -52,7 +52,9 @@ local toggle=button("Disable",12,44,150)
 local mark=button("Mark event",174,44,154)
 local copy=button("Copy trace",12,80,150)
 local bind=button("Set dodge button",174,80,154)
-local status=label("Starting…",12,120,316,88)
+local signalButton=button("Signal: Activated",12,116,150)
+local testButton=button("Test dodge",174,116,154)
+local status=label("Starting…",12,154,316,96)
 status.TextYAlignment=Enum.TextYAlignment.Top
 local reopen=make("TextButton",gui,{Position=UDim2.new(0,12,.5,-18),Size=UDim2.fromOffset(42,36),
     BackgroundColor3=dark,TextColor3=blue,Text="✦",Visible=false,TextSize=20})
@@ -207,15 +209,17 @@ local function findTouchControls(direction)
     end
     return directional,generic
 end
+local signalModes={"Activated","MouseButton1Click","MouseButton1Down"}
+local signalIndex=1
 local function mobileInput(choice,humanoid)
     assert(type(firesignal)=="function","Executor cannot activate native buttons")
     local directional,generic=findTouchControls(choice.name)
     local button=directional or generic
     assert(button,"No named visible dodge button found")
-    -- Fire one native signal only to avoid triggering a double dodge.
-    firesignal(button.Activated)
+    local signalName=signalModes[signalIndex]
     log("touchDodgeAttempt",{direction=directional and choice.name or "game default",
-        button=button.Name})
+        button=button.Name,signal=signalName})
+    firesignal(button[signalName])
     status.Text=directional and ("Native button sent · "..choice.name)
         or "Native dodge sent · game chooses direction"
 end
@@ -525,6 +529,27 @@ on(toggle.Activated,function()
     status.Text=enabled and monitoringText() or "Disabled · recording continues"
 end)
 on(mark.Activated,function() capture("manual") status.Text="Saving incident…" end)
+on(signalButton.Activated,function()
+    signalIndex=signalIndex%#signalModes+1
+    signalButton.Text="Signal: "..signalModes[signalIndex]
+    status.Text="Selected "..signalModes[signalIndex].." · use Test dodge"
+end)
+on(testButton.Activated,function()
+    if not UIS.TouchEnabled then status.Text="Signal test is for mobile." return end
+    if not boundButton or not boundButton.Parent or not controlAllowed(boundButton) then
+        status.Text="Set the actual dodge button first."
+        return
+    end
+    local h=info(me)
+    if not h or h.Health<=0 then status.Text="Wait until your character respawns." return end
+    local ok,err=pcall(function() mobileInput({name="back"},h) end)
+    if ok then
+        status.Text="Test sent · "..signalModes[signalIndex].." · check for dodge"
+    else
+        log("dodgeFailed",{reason=tostring(err)})
+        status.Text="Test failed · "..tostring(err):sub(1,85)
+    end
+end)
 local exportFrame
 on(copy.Activated,function()
     if exportFrame then exportFrame:Destroy() end
