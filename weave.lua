@@ -285,6 +285,50 @@ local function mobileInput(choice,humanoid)
     log("nativeDodgeCheck",{button=target.Name,buttonEvent=observed,distance=distance})
     return observed
 end
+-- Use only a back-dodge key actually exposed by the game's action bindings.
+local verifiedBackKey=nil
+local function findBackKey()
+    local ok,actions=pcall(function() return CAS:GetAllBoundActionInfo() end)
+    if not ok or type(actions)~="table" then return nil end
+    local matches={}
+    for name,entry in pairs(actions) do
+        local normalized=string.lower(tostring(name)):gsub("[^%a]","")
+        if normalized:find("weaveback",1,true) or normalized:find("dodgeback",1,true)
+            or normalized:find("evadeback",1,true) then
+            local inputs={}
+            for _,k in ipairs(entry.inputTypes or {}) do
+                table.insert(inputs,tostring(k))
+                if typeof(k)=="EnumItem" and k.EnumType==Enum.KeyCode and vk[k.Name] and not ({W=true,A=true,S=true,D=true})[k.Name] then
+                    table.insert(matches,{key=k,name=tostring(name)})
+                end
+            end
+            log("boundAction",{name=tostring(name),inputs=inputs})
+        end
+    end
+    table.sort(matches,function(a,b) return a.name..a.key.Name<b.name..b.key.Name end)
+    return matches[1]
+end
+local function testBackKey(h)
+    local binding=findBackKey()
+    assert(binding,"No back-dodge key exposed by game")
+    local root=h.RootPart
+    assert(root,"Character root unavailable")
+    assert(h.MoveDirection.Magnitude<.1 and flat(root.AssemblyLinearVelocity).Magnitude<2,"Stand still for the key test")
+    local origin=root.Position
+    local device=UIS:CreateVirtualInput()
+    assert(device,"Virtual key input unavailable")
+    local ok,err=pcall(function()
+        device:SendKey(true,binding.key,false)
+        task.wait(.08)
+    end)
+    pcall(function() device:SendKey(false,binding.key,false) end)
+    assert(ok,tostring(err))
+    task.wait(.35)
+    local distance=root.Parent and flat(root.Position-origin).Magnitude or 0
+    log("nativeKeyCheck",{action=binding.name,key=binding.key.Name,distance=distance})
+    if distance>=2 then verifiedBackKey=binding.key end
+    return distance>=2
+end
 local alertStroke,alertSerial=nil,0
 local function clearAlert()
     alertSerial=alertSerial+1
@@ -310,7 +354,7 @@ local function mobileAlert(choice)
     status.Text="Dodge now · suggested "..direction.." · tap game button"
 end
 local lastDodge,lastChoice=-math.huge,nil
-local function choose(mine,attacker)
+local function choose(mine,attacker,forceBack)
     local cam=workspace.CurrentCamera
     if not cam then return nil end
     local f,r=flat(cam.CFrame.LookVector),flat(cam.CFrame.RightVector)
@@ -332,7 +376,7 @@ local function choose(mine,attacker)
     local away=flat(origin-attacker.Position)
     local best,score=nil,-math.huge
     for _,o in ipairs(options) do
-        if UIS.TouchEnabled or (o.key~=key and not UIS:IsKeyDown(o.op)) then
+        if (not forceBack or o.name=="back") and (UIS.TouchEnabled or (o.key~=key and not UIS:IsKeyDown(o.op))) then
             local wall=workspace:Raycast(origin,o.v*6.5,params)
             local head=workspace:Raycast(origin+Vector3.new(0,1.5,0),o.v*6.5,params)
             local dest=origin+o.v*6
@@ -367,7 +411,7 @@ local function dodge(attacker)
     if not enabled or busy or UIS:GetFocusedTextBox() or os.clock()-lastDodge<.7 then return false end
     local h,mine=info(me)
     if not h or h.Health<=0 or h.Sit or not attacker.Parent then return false end
-    local choice=choose(mine,attacker)
+    local choice=choose(mine,attacker,UIS.TouchEnabled and verifiedBackKey~=nil)
     if not choice then
         log("dodgeSkipped",{reason="No clear path"})
         return false
@@ -380,6 +424,20 @@ local function dodge(attacker)
             if UIS.TouchEnabled then
                 if nativeUnavailable then
                     mobileAlert(choice)
+                    return
+                end
+                if verifiedBackKey then
+                    local binding=findBackKey()
+                    assert(binding and binding.key==verifiedBackKey,"Back binding changed; test again")
+                    local device=UIS:CreateVirtualInput()
+                    local ok,err=pcall(function()
+                        device:SendKey(true,binding.key,false)
+                        task.wait(.08)
+                    end)
+                    pcall(function() device:SendKey(false,binding.key,false) end)
+                    assert(ok,tostring(err))
+                    log("dodgeAttempt",{direction="back",key=binding.key.Name,binding=binding.name})
+                    status.Text="Bound back-dodge key sent"
                     return
                 end
                 local observed=mobileInput(choice,h)
@@ -649,21 +707,24 @@ on(signalButton.Activated,function()
     status.Text="Bind the game's dodge button, then tap Test dodge."
 end)
 on(testButton.Activated,function()
-    log("signalTestStarted",{signal="SendTouch",button=boundButton and boundButton.Name or "none"})
+    log("signalTestStarted",{signal="native binding check",button=boundButton and boundButton.Name or "none"})
     if not UIS.TouchEnabled then status.Text="Signal test is for mobile." return end
-    if not boundButton or not boundButton.Parent or not controlAllowed(boundButton) then
+    if not findBackKey() and (not boundButton or not boundButton.Parent or not controlAllowed(boundButton)) then
         status.Text="Set the actual dodge button first."
         return
     end
     local h=info(me)
     if not h or h.Health<=0 then status.Text="Wait until your character respawns." return end
-    local ok,result=pcall(function() return mobileInput({name="back"},h) end)
+    local ok,result=pcall(function()
+        if findBackKey() then return testBackKey(h) end
+        return mobileInput({name="back"},h)
+    end)
     local err=not ok and result or nil
     log("signalTestResult",{ok=ok and result==true,buttonEvent=ok and result==true,error=err and tostring(err) or nil})
     capture("signal test")
     if ok then
         if result then nativeUnavailable=false end
-        status.Text=result and "Button received input · check movement" or "No button response · native touch unavailable"
+        status.Text=result and (verifiedBackKey and "Back-key movement observed" or "Button received input · check movement") or "No response · native input unconfirmed"
     else
         log("dodgeFailed",{reason=tostring(err)})
         status.Text="Test failed · "..tostring(err):sub(1,85)
@@ -675,7 +736,7 @@ local function shortTrace(trace)
     local important={
         cue=true,candidate=true,threat=true,damage=true,correlation=true,
         moveDodge=true,moveResult=true,dodgeAlert=true,dodgeFailed=true,dodgeSkipped=true,dodgeAttempt=true,
-        nativeDodgeCheck=true,touchDodgeAttempt=true,dodgeButtonBound=true,dodgeButtonInput=true,
+        nativeKeyCheck=true,nativeDodgeCheck=true,touchDodgeAttempt=true,dodgeButtonBound=true,dodgeButtonInput=true,
         dodgeButtonEvent=true,bindHitTest=true,boundAction=true,
         signalTestStarted=true,signalTestResult=true,signalSelected=true,marker=true
     }
