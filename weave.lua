@@ -23,8 +23,8 @@ local dark = Color3.fromRGB(12,18,40)
 local raised = Color3.fromRGB(25,37,69)
 local white = Color3.fromRGB(232,237,252)
 local blue = Color3.fromRGB(122,162,255)
-local panel = make("Frame",gui,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),
-    Size=UDim2.fromOffset(340,258),BackgroundColor3=dark,BorderSizePixel=0})
+local panel=make("Frame",gui,{AnchorPoint=Vector2.new(.5,0),Position=UDim2.new(.5,0,0,5),
+    Size=UDim2.fromOffset(318,78),BackgroundColor3=dark,BorderSizePixel=0})
 make("UICorner",panel,{CornerRadius=UDim.new(0,12)})
 make("UIStroke",panel,{Color=blue,Transparency=.5})
 local scale = make("UIScale",panel,{Scale=1})
@@ -46,20 +46,10 @@ local function button(t,x,y,w)
     make("UICorner",b,{CornerRadius=UDim.new(0,6)})
     return b
 end
-label("Hazel · Weave",12,6,136,30).TextSize=17
-local backOnly=true
-local modeToggle=button("Auto · back only",150,6,142)
-local close=button("×",300,6,28)
-local toggle=button("Disable",12,44,150)
-local mark=button("Mark event",174,44,154)
-local copy=button("Copy trace",12,80,150)
-local bind=button("Set dodge button",174,80,154)
-local signalButton=button("Test / bind · back",12,116,150)
-local testButton=button("Test dodge",174,116,154)
-local status=label("Starting…",12,154,316,96)
-status.TextYAlignment=Enum.TextYAlignment.Top
-local reopen=make("TextButton",gui,{Position=UDim2.new(0,12,.5,-18),Size=UDim2.fromOffset(42,36),
-    BackgroundColor3=dark,TextColor3=blue,Text="✦",Visible=false,TextSize=20})
+local toggle=button("Auto Dodge · OFF",8,7,152)
+local copy=button("Copy Fights",166,7,144)
+local status=label("Recording fights",9,39,300,34)
+local exportFrame
 local bonds={}
 local alive,enabled=true,false
 local function on(signal,fn)
@@ -68,43 +58,29 @@ local function on(signal,fn)
     return c
 end
 local start=os.clock()
-local capacity=30000
-local ring,idx,count={},0,0
-local directionReport,directionFull
+-- Keep only combat events. Compact completed batches without dropping older fights.
+local batches,events={},{}
+local eventCount=0
 local function log(kind,data)
-    if not alive then return end
-    idx=idx%capacity+1
-    ring[idx]={t=os.clock()-start,kind=kind,data=data}
-    count=math.min(count+1,capacity)
-end
-local function collect(seconds)
-    local now=os.clock()-start
-    local events={}
-    for i=1,count do
-        local e=ring[(idx-count+i-1)%capacity+1]
-        if e and e.t>=now-seconds then
-            table.insert(events,{t=math.round((e.t-now+seconds)*1000)/1000,kind=e.kind,data=e.data})
+    if not alive or kind=="boundAction" or kind=="dodgeButtonEvent" or kind=="dodgeButtonInput" then return end
+    if kind=="animation" and (data.actor~="self" or not data.id) then return end
+    eventCount=eventCount+1
+    events[#events+1]={t=math.round((os.clock()-start)*1000)/1000,kind=kind,data=data}
+    if #events>=128 then
+        local ok,json=pcall(Http.JSONEncode,Http,events)
+        if ok then
+            batches[#batches+1]=json:sub(2,-2)
+            events={}
         end
     end
-    return {version=3,window=seconds,events=events}
 end
-local incidents={}
-local pending=false
-local lastCapture=-math.huge
-local function capture(reason)
-    log("marker",{reason=reason})
-    if reason=="manual" then directionReport=nil directionFull=nil end
-    if pending or os.clock()-lastCapture<.8 then return end
-    pending=true
-    lastCapture=os.clock()
-    task.delay(2,function()
-        if not alive then return end
-        local snap=collect(5)
-        snap.reason=reason
-        table.insert(incidents,snap)
-        if #incidents>4 then table.remove(incidents,1) end
-        pending=false
-    end)
+local function sessionJson()
+    local body=table.concat(batches,",")
+    if #events>0 then
+        local tail=Http:JSONEncode(events):sub(2,-2)
+        body=body..(#body>0 and "," or "")..tail
+    end
+    return '{"version":4,"duration":'..tostring(math.round((os.clock()-start)*1000)/1000)..',"events":['..body..']}'
 end
 local function info(p)
     local c=p.Character
@@ -201,7 +177,7 @@ for dir,id in pairs(weaveIds) do
     weaveTimes[dir]=-math.huge
 end
 local directions={"back","left","right"}
-local selected,awaitBind=1,false
+
 local lastWeave=-math.huge
 
 local function directionOf(obj)
@@ -244,28 +220,43 @@ local function observeButton(obj)
     end
 end
 local nextScan=0
+local retryAfter={}
+local function reachable(obj)
+    if not usable(obj) then return false end
+    local pos=obj.AbsolutePosition+obj.AbsoluteSize/2
+    for _,hit in ipairs(pg:GetGuiObjectsAtPosition(pos.X,pos.Y)) do
+        if hit==obj or hit:IsDescendantOf(obj) then return true end
+        if hit:IsA("GuiButton") or hit.Active then return false end
+    end
+    return false
+end
 local function scan(force)
     if not force and os.clock()<nextScan then return end
-    nextScan=os.clock()+1
-    local matches={}
+    nextScan=os.clock()+.65
+    local matches,rank={},{}
     for _,obj in ipairs(pg:GetDescendants()) do
         if obj:IsA("GuiButton") and not obj:IsDescendantOf(gui) then
             local dir=directionOf(obj)
-            if dir and usable(obj) then
-                if matches[dir]==nil then matches[dir]=obj else matches[dir]=false end
+            if dir and reachable(obj) then
+                local score=obj.Name:upper()=="WEAVE"..dir:upper() and 2 or 1
+                if score>(rank[dir] or 0) then matches[dir],rank[dir]=obj,score end
             end
         end
     end
+    local ready={}
     for _,dir in ipairs(directions) do
-        if not usable(buttons[dir]) then
-            buttons[dir]=matches[dir] or nil
-            if buttons[dir] then
-                misses[dir]=0
-                log("dodgeButtonBound",{name=buttons[dir].Name,direction=dir})
-            end
+        if buttons[dir]~=matches[dir] then
+            buttons[dir]=matches[dir]
+            misses[dir],retryAfter[dir]=0,0
+            log("binding",{direction=dir,button=buttons[dir] and buttons[dir].Name or "unavailable"})
         end
+        if buttons[dir] then ready[#ready+1]=dir end
     end
+    return #ready>0 and ("Ready · "..table.concat(ready," / ")) or "Waiting for visible weave buttons"
 end
+on(pg.DescendantAdded,function(obj)
+    if obj:IsA("GuiButton") then nextScan=0 end
+end)
 local virtual,activeTouch=nil,nil
 local function stopNative()
     local touch=activeTouch
@@ -382,6 +373,7 @@ local function choose(mine,attacker,mobile)
         {name="back",key=Enum.KeyCode.S,op=Enum.KeyCode.W,v=-f}
     }
     local params=RaycastParams.new()
+    params.RespectCanCollide=true
     params.FilterType=Enum.RaycastFilterType.Exclude
     local excluded={}
     for _,p in ipairs(Players:GetPlayers()) do
@@ -392,7 +384,7 @@ local function choose(mine,attacker,mobile)
     local away=flat(origin-attacker.Position)
     local best,score=nil,-math.huge
     for _,o in ipairs(options) do
-        if (not backOnly or o.name=="back") and ((mobile and usable(buttons[o.name])) or (not mobile and o.key~=key and not UIS:IsKeyDown(o.op))) then
+        if (mobile and os.clock()>=(retryAfter[o.name] or 0) and reachable(buttons[o.name])) or (not mobile and o.key~=key and not UIS:IsKeyDown(o.op)) then
             local wall=workspace:Raycast(origin,o.v*6.5,params)
             local head=workspace:Raycast(origin+Vector3.new(0,1.5,0),o.v*6.5,params)
             local dest=origin+o.v*4
@@ -410,13 +402,13 @@ local function choose(mine,attacker,mobile)
                 local projected=away-flat(attacker.AssemblyLinearVelocity)*.18
                 local clearance=math.abs((projected+o.v*4):Dot(side))
                 value=value+math.min(4,clearance)*.82
-                if mobile and (misses[o.name] or 0)>=2 then value=value-100 end
+                if mobile then value=value-math.min(2,misses[o.name] or 0)*.45 end
                 if o.name==lastChoice then value=value-.15 end
                 for _,p in ipairs(Players:GetPlayers()) do
                     if p~=me then
                         local _,root=info(p)
                         if root then
-                            local gap=flat(root.Position-dest).Magnitude
+                            local gap=flat(root.Position+root.AssemblyLinearVelocity*.18-dest).Magnitude
                             if gap<4 then value=value-(4-gap)*1.5 end
                         end
                     end
@@ -433,26 +425,26 @@ local function dodge(attacker,cue)
     if not h or h.Health<=0 or h.Sit or not attacker.Parent then return false end
     local choice=choose(mine,attacker,UIS.TouchEnabled)
     if not choice then
-        log("dodgeSkipped",{reason="No clear path"})
+        if not cue.skipLogged then
+            cue.skipLogged=true
+            log("dodgeSkipped",{id=cue.id,reason="No available input or safe path"})
+        end
         return false
     end
     busy=true
     lastDodge,lastChoice=os.clock(),choice.name
     task.spawn(function()
         local ok,err=pcall(function()
-            if not alive or not enabled then return end
+            if not alive or not enabled or exportFrame then return end
             if UIS.TouchEnabled then
                 local dir=choice.name
-                if (misses[dir] or 0)>=2 then
-                    mobileAlert(choice)
-                    return
-                end
                 local observed=mobileInput(choice,h,cue)
+                if not alive or not enabled then return end
                 if not observed then
                     misses[dir]=(misses[dir] or 0)+1
                     mobileAlert(choice)
                     status.Text="Native touch unconfirmed · tap highlighted dodge"
-                    capture("native input unconfirmed")
+                    if misses[dir]>=2 then retryAfter[dir]=os.clock()+2 end
                 else
                     misses[dir]=0
                     status.Text=dir.." weave observed"
@@ -472,10 +464,12 @@ local function dodge(attacker,cue)
         end)
         release()
         busy=false
-        if not ok and alive then
+        if not ok and alive and enabled then
             log("dodgeFailed",{reason=tostring(err)})
             if UIS.TouchEnabled then
                 misses[choice.name]=2
+                retryAfter[choice.name]=os.clock()+2
+                nextScan=0
                 mobileAlert(choice)
                 status.Text="Native touch failed · tap highlighted dodge"
             else
@@ -531,20 +525,21 @@ end
 local function predict(id,age,d,facing,closing,lateral,speed,phase,impact)
     if speed<=0 or facing<.4 or d>13 then return false end
     impact=impact or estimate(id)
-    local horizon=.24
+    local horizon=.28
     local remaining
     if impact then
         remaining=(impact-(phase or age*speed))/speed
         if remaining<=0 or remaining>.27 then return false end
         horizon=math.min(horizon,remaining)
-    elseif age>.32 then
+    elseif age>.32 and (age>.52 or closing<3 or facing<.82 or d>7.5) then
         return false
     end
     local range=reach[id] or 6.5
     if d<=3.8 then return true,remaining end
-    if d<=5.5 then return facing>=.60,remaining end
+    if d<=5.5 then return facing>=.60 or (closing>=5 and facing>=.52),remaining end
     if facing>=.88 and d<=range and closing>=-2 then return true,remaining end
-    if closing<2 or facing<.76 then return false end
+    if facing>=.95 and d<=7.15 and closing>=-1 and lateral<=6 then return true,remaining end
+    if closing<2 or facing<.74 then return false end
     local t=math.min(horizon,d*closing/(closing*closing+lateral*lateral))
     local predicted=math.sqrt((d-closing*t)^2+(lateral*t)^2)
     return predicted<=range,remaining
@@ -557,7 +552,7 @@ local function clear(p)
     for track,cue in pairs(cues) do
         if p==me or cue.player==p then cues[track]=nil end
     end
-    if p==me then table.clear(recent) lastThreat=nil end
+    if p==me then table.clear(recent) lastThreat=nil nextScan=0 table.clear(retryAfter) table.clear(misses) end
     if watched[p] then
         for _,c in ipairs(watched[p]) do c:Disconnect() end
         watched[p]=nil
@@ -584,17 +579,18 @@ local function watch(p,c)
                         lastThreat=nil
                     end
                     log("damage",{before=prev,after=value})
-                    capture("damage")
+
                     recordHit(stamp)
                 end
                 prev=value
             end))
         end
         table.insert(cons,animator.AnimationPlayed:Connect(function(track)
-            local id=tostring(track.Animation and track.Animation.AnimationId or ""):match("(%d+)$")
+            local url=tostring(track.Animation and track.Animation.AnimationId or "")
+            local id=url:match("[?&]id=(%d+)") or url:match("(%d+)$")
             local _,root=info(p)
             local _,mine=info(me)
-            if p==me or (root and mine and (root.Position-mine.Position).Magnitude<=24) then
+            if p==me and id and (byId[id] or track.Priority.Name:match("^Action")) then
                 log("animation",{actor=actor(p),id=id or "",speed=track.Speed,length=track.Length,
                     pos=root and vec(root.Position) or nil})
             end
@@ -613,11 +609,11 @@ local function watch(p,c)
             if d>20 then return end
             local priority=track.Priority.Name
             local action=priority=="Action" or priority=="Action2" or priority=="Action3" or priority=="Action4"
-            if not action then return end
+            if not action and not windup[id] and not reach[id] then return end
             if byId[id] then return end
             cues[track]={player=p,humanoid=h,id=id,t=os.clock(),root=root,character=c,track=track,impact=estimate(id),priority=priority,
                 logged=false,used=false}
-            log("cue",{actor=actor(p),id=id,priority=priority,distance=d})
+            log("cue",{actor=actor(p),id=id,priority=priority,distance=d,speed=track.Speed,length=track.Length})
             if evaluateCues then evaluateCues() end
         end))
     end)
@@ -635,26 +631,20 @@ on(Players.PlayerRemoving,function(p)
     if playerBonds[p] then playerBonds[p]:Disconnect() playerBonds[p]=nil end
     actors[p]=nil
 end)
-for _,pair in ipairs({{UIS.InputBegan,"Down"},{UIS.InputEnded,"Up"}}) do
-    on(pair[1],function(input,processed)
-        if input.UserInputType==Enum.UserInputType.Keyboard then
-            log("key"..pair[2],{key=input.KeyCode.Name,processed=processed})
-        elseif input.UserInputType==Enum.UserInputType.Touch or input.UserInputType==Enum.UserInputType.MouseButton1 then
-            log("pointer"..pair[2],{type=input.UserInputType.Name,x=input.Position.X,y=input.Position.Y,processed=processed})
-        end
-    end)
-end
+
 -- Recheck active cues as distance and facing change after the animation begins.
 evaluateCues=function()
-    if not enabled or busy or awaitBind or UIS:GetFocusedTextBox() then return end
+    if not alive or not next(cues) then return end
+    local canDodge=enabled and not busy and not exportFrame and not UIS:GetFocusedTextBox()
     local h,mine=info(me)
-    if not h or h.Health<=0 or h.Sit then return end
+    if not h or h.Health<=0 or h.Sit then table.clear(cues) return end
     local now=os.clock()
     local best,bestScore=nil,-math.huge
     local params
     local function clearPath(root,delta)
         if not params then
             params=RaycastParams.new()
+            params.RespectCanCollide=true
             params.FilterType=Enum.RaycastFilterType.Exclude
             local exclude={}
             for _,p in ipairs(Players:GetPlayers()) do
@@ -668,7 +658,7 @@ evaluateCues=function()
         local p=cue.player
         local age=now-cue.t
         local root=cue.root
-        if cue.used or age>(cue.impact and 2 or .32) or p.Character~=cue.character
+        if cue.used or age>(cue.impact and 2 or .52) or p.Character~=cue.character
             or not root.Parent or cue.humanoid.Health<=0 or not track.IsPlaying then
             cues[track]=nil
         elseif now>=(cue.retryAt or 0) and track.Speed>0 then
@@ -701,10 +691,10 @@ evaluateCues=function()
                             table.insert(recent,{id=cue.id,t=cue.t,d=d,facing=facing,clear=true,
                                 actor=actor(p),speed=track.Speed})
                             if #recent>64 then table.remove(recent,1) end
-                            log("candidate",{actor=actor(p),id=cue.id,distance=d,facing=facing,priority=cue.priority})
+                            log("candidate",{actor=actor(p),id=cue.id,distance=d,facing=facing,closing=closing,speed=track.Speed,priority=cue.priority})
                         end
                     end
-                    if ready then
+                    if ready and canDodge then
                         local cooldown=.7-(now-math.max(lastDodge,lastWeave))
                         if cooldown>0 then
                             if not cue.cooldown then
@@ -744,154 +734,52 @@ evaluateCues=function()
     end
 end
 on(Run.Heartbeat,evaluateCues)
-local tickClock=0
-on(Run.Heartbeat,function(dt)
-    tickClock=tickClock+dt
-    if tickClock<.1 then return end
-    tickClock=0
-    local h,mine=info(me)
-    if not h or not mine then return end
-    log("sample",{actor="self",pos=vec(mine.Position),look=vec(mine.CFrame.LookVector),
-        velocity=vec(mine.AssemblyLinearVelocity),move=vec(h.MoveDirection),state=h:GetState().Name,health=h.Health})
-    local nearby={}
-    for _,p in ipairs(Players:GetPlayers()) do
-        if p~=me then
-            local oh,root=info(p)
-            if oh and root then
-                local d=(root.Position-mine.Position).Magnitude
-                if d<=24 then table.insert(nearby,{p=p,root=root,d=d}) end
-            end
-        end
-    end
-    table.sort(nearby,function(a,b) return a.d<b.d end)
-    for i=1,math.min(6,#nearby) do
-        local n=nearby[i]
-        local delta=mine.Position-n.root.Position
-        local facing=delta.Magnitude>.01 and n.root.CFrame.LookVector:Dot(delta.Unit) or 0
-        local closing=delta.Magnitude>.01 and (n.root.AssemblyLinearVelocity-mine.AssemblyLinearVelocity):Dot(delta.Unit) or 0
-        log("nearby",{actor=actor(n.p),pos=vec(n.root.Position),look=vec(n.root.CFrame.LookVector),
-            velocity=vec(n.root.AssemblyLinearVelocity),distance=n.d,facing=facing,closing=closing})
-    end
-end)
-local function inputAllowed()
-    if UIS.TouchEnabled then return true end
-    return UIS.KeyboardEnabled
-end
-local function pauseInput(message)
-    enabled=false
+local function switch(onState)
+    enabled=onState
+    table.clear(cues)
+    table.clear(recent)
+    lastThreat=nil
     release()
     stopNative()
-    toggle.Text="Enable"
-    status.Text=message
+    clearAlert()
+    toggle.Text=enabled and "Auto Dodge · ON" or "Auto Dodge · OFF"
+    toggle.BackgroundColor3=enabled and Color3.fromRGB(21,117,93) or raised
+    log("auto",{enabled=enabled})
+    if enabled then
+        table.clear(misses)
+        table.clear(retryAfter)
+        if UIS.TouchEnabled then status.Text=scan(true)
+        else refresh() status.Text="Monitoring · "..source end
+    else status.Text="Auto off · recording fights" end
 end
-on(UIS.LastInputTypeChanged,function(kind)
-    if kind==Enum.UserInputType.Touch and not UIS.TouchEnabled then
-        pauseInput("Touch detected · input paused.")
+on(toggle.Activated,function() switch(not enabled) end)
+on(Run.Heartbeat,function()
+    if enabled and UIS.TouchEnabled and not busy and not exportFrame and os.clock()>=nextScan then
+        local before=buttons.back or buttons.left or buttons.right
+        local message=scan(true)
+        if not before or not (buttons.back or buttons.left or buttons.right) then status.Text=message end
     end
 end)
-on(UIS:GetPropertyChangedSignal("TouchEnabled"),function()
-    release()
-    if not inputAllowed() then pauseInput("Input unavailable · recording continues.") end
-end)
-local function monitoringText()
-    if UIS.TouchEnabled then
-        scan(true)
-        local ready={}
-        for _,d in ipairs(directions) do if usable(buttons[d]) then table.insert(ready,d) end end
-        if backOnly then return usable(buttons.back) and "Back only · WEAVEBACK ready" or "Bind WEAVEBACK first" end
-        return #ready>0 and ("Auto · "..table.concat(ready," / ")) or "Select direction and set dodge button"
-    end
-    return "Monitoring · "..key.Name.." ("..source..")"
+local function clipboardWrite(data)
+    local fn=setclipboard or toclipboard or set_clipboard
+    if type(fn)~="function" then return false end
+    local ok,result=pcall(fn,data)
+    return ok and result~=false
 end
-on(modeToggle.Activated,function()
-    if busy then return end
-    backOnly=not backOnly
-    modeToggle.Text=backOnly and "Auto · back only" or "Auto · smart"
-    status.Text=enabled and monitoringText() or "Disabled"
+local pressedAt
+on(copy.InputBegan,function(input)
+    if input.UserInputType==Enum.UserInputType.Touch or input.UserInputType==Enum.UserInputType.MouseButton1 then pressedAt=os.clock() end
 end)
-on(toggle.Activated,function()
-    if not inputAllowed() then
-        pauseInput("Input unavailable · recording continues.")
-        return
-    end
-    enabled=not enabled
-    if enabled then table.clear(misses) end
-    if not enabled then release() stopNative() end
-    if enabled then refresh() end
-    toggle.Text=enabled and "Disable" or "Enable"
-    status.Text=enabled and monitoringText() or "Disabled · recording continues"
-end)
-on(mark.Activated,function() capture("manual") status.Text="Saving incident…" end)
-on(signalButton.Activated,function()
-    if busy then return end
-    awaitBind=false
-    selected=selected%3+1
-    local dir=directions[selected]
-    signalButton.Text="Direction · "..dir
-    scan(true)
-    status.Text=usable(buttons[dir]) and (dir.." · "..buttons[dir].Name.." · Test dodge")
-        or ("Tap Set dodge button, then your "..dir.." weave")
-end)
-local function saveDirection(dir,kind,data)
-    data.direction=dir
-    log(kind,data)
-    directionFull=collect(5)
-    directionFull.reason=kind
-    directionReport={version=3,window=5,reason=kind,events={}}
-    local out=directionReport.events
-    for _,e in ipairs(directionFull.events) do
-        if e.data.direction==dir and (e==directionFull.events[#directionFull.events]
-            or (kind=="signalTestResult" and e.t>=4.35 and
-                (e.kind=="touchDodgeAttempt" or e.kind=="nativeDodgeCheck"))) then
-            table.insert(out,e)
-        end
-    end
-end
-on(testButton.Activated,function()
-    if not UIS.TouchEnabled or busy then return end
-    local dir=directions[selected]
-    scan(true)
-    local h=info(me)
-    if not h or h.Health<=0 or not usable(buttons[dir]) then status.Text="Bind "..dir.." first" saveDirection(dir,"signalTestResult",{ok=false,error=status.Text}) return end
-    if os.clock()-math.max(lastDodge,lastWeave)<.7 then status.Text="Wait for cooldown" return end
-    awaitBind=false
-    busy=true
-    lastDodge=os.clock()
-    status.Text="Checking "..dir.." weave…"
-    local ok,result=pcall(mobileInput,{name=dir},h)
-    busy=false
-    if not alive then return end
-    misses[dir]=(ok and result) and 0 or 2
-    saveDirection(dir,"signalTestResult",{button=buttons[dir] and buttons[dir].Name,ok=ok and result==true,error=not ok and tostring(result):sub(1,100) or nil})
-    status.Text=not ok and tostring(result):sub(1,100) or
-        (result and dir.." weave observed" or dir.." unconfirmed · rebind or retest")
-    capture("signal test")
-end)
-local exportFrame
-local function shortTrace(trace)
-    local out={}
-    local important={
-        cooldown=true,cueBlocked=true,timing=true,cue=true,candidate=true,threat=true,damage=true,correlation=true,
-        moveDodge=true,moveResult=true,dodgeAlert=true,dodgeFailed=true,dodgeSkipped=true,dodgeAttempt=true,
-        nativeKeyCheck=true,nativeDodgeCheck=true,touchDodgeAttempt=true,dodgeButtonBound=true,dodgeButtonInput=true,
-        dodgeButtonEvent=true,bindHitTest=true,boundAction=true,
-        signalTestStarted=true,signalTestResult=true,signalSelected=true,marker=true
-    }
-    for _,event in ipairs(trace.events or {}) do
-        if important[event.kind] then
-            table.insert(out,event)
-            if #out>24 then table.remove(out,1) end
-        end
-    end
-    return {version=trace.version,reason=trace.reason,window=trace.window,events=out}
-end
 on(copy.Activated,function()
-    if exportFrame then exportFrame:Destroy() end
-    local trace=directionFull or (pending and collect(5)) or incidents[#incidents] or collect(8)
-    local ok,short,full=pcall(function()
-        return Http:JSONEncode(directionReport or shortTrace(trace)),Http:JSONEncode(trace)
-    end)
-    if not ok then status.Text="Export failed · "..tostring(short):sub(1,80) return end
+    local manualExport=pressedAt and os.clock()-pressedAt>=.55
+    pressedAt=nil
+    if exportFrame then exportFrame:Destroy() exportFrame=nil end
+    local ok,full=pcall(sessionJson)
+    if not ok then status.Text="Export failed · "..tostring(full):sub(1,65) return end
+    if clipboardWrite(full) then
+        status.Text="Clipboard requested · "..eventCount.." events · hold Copy Fights for text"
+        if not manualExport then return end
+    end
     exportFrame=make("Frame",gui,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),
         Size=UDim2.fromScale(.94,.84),BackgroundColor3=dark,BorderSizePixel=0,ZIndex=20,Active=true})
     local frame=exportFrame
@@ -904,31 +792,26 @@ on(copy.Activated,function()
     end
     local hint=make("TextLabel",frame,{Position=UDim2.new(.02,0,0,40),Size=UDim2.new(.96,0,0,38),
         BackgroundTransparency=1,TextColor3=white,TextSize=12,TextWrapped=true,
-        Text="Hold text to select and copy. Short mode includes key events.",ZIndex=21})
+        Text="Hold text to select and copy. All recorded fights are included.",ZIndex=21})
     local box=make("TextBox",frame,{Position=UDim2.new(.02,0,0,80),Size=UDim2.new(.96,0,1,-122),
         BackgroundColor3=raised,TextColor3=white,TextSize=14,Font=Enum.Font.Code,
         TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Top,
         MultiLine=true,TextWrapped=true,ClearTextOnFocus=false,TextEditable=true,Text="",ZIndex=21})
     local pageLabel=make("TextLabel",frame,{Position=UDim2.new(.28,0,1,-38),Size=UDim2.new(.44,0,0,32),
         BackgroundTransparency=1,TextColor3=white,TextSize=12,ZIndex=22})
-    local data,mode,page=short,"Short",1
-    local pages,offsets=1,{}
-    local modeButton
+    local page,pages=1,1
+    local offsets={}
     local function showPage()
-        local first=(page-1)*900+1
-        local after=math.min(page*900+1,#offsets)
-        box.Text=data:sub(offsets[first],offsets[after]-1)
-        pageLabel.Text=mode.." · "..page.."/"..pages
+        box.Text=full:sub(offsets[page],offsets[page+1]-1)
+        pageLabel.Text=page.." / "..pages
     end
-    local function setData(value)
-        data=value
-        offsets={}
-        for byte in utf8.codes(data) do table.insert(offsets,byte) end
-        table.insert(offsets,#data+1)
-        pages=math.max(1,math.ceil((#offsets-1)/900))
-        page=1
-        showPage()
+    local n=0
+    for byte in utf8.codes(full) do
+        if n%900==0 then offsets[#offsets+1]=byte end
+        n=n+1
     end
+    pages=#offsets
+    offsets[pages+1]=#full+1
     local function selectPage()
         box:CaptureFocus()
         task.defer(function()
@@ -950,16 +833,8 @@ on(copy.Activated,function()
         end
     end)
     exportButton("Select",.26,0,.23,selectPage)
-    modeButton=exportButton("Full",.49,0,.24,function()
-        if mode=="Short" then
-            mode="Full"
-            modeButton.Text="Short"
-            setData(full)
-        else
-            mode="Short"
-            modeButton.Text="Full"
-            setData(short)
-        end
+    exportButton("Copy all",.49,0,.24,function()
+        hint.Text=clipboardWrite(full) and "Clipboard requested" or "Use Select or Copy page"
     end)
     exportButton("Close",.73,0,.27,function()
         frame:Destroy()
@@ -971,60 +846,10 @@ on(copy.Activated,function()
         BackgroundColor3=raised,TextColor3=white,Text="Next",TextSize=12,ZIndex=22})
     prev.Activated:Connect(function() page=math.max(1,page-1) showPage() end)
     nextBtn.Activated:Connect(function() page=math.min(pages,page+1) showPage() end)
-    setData(short)
-    status.Text="Trace export open"
-    directionReport=nil directionFull=nil
+    showPage()
+    status.Text="Session export · "..eventCount.." events"
 end)
-local function clearBindConnections() awaitBind=false end
-on(bind.Activated,function()
-    if busy or not UIS.TouchEnabled then return end
-    awaitBind=not awaitBind
-    status.Text=awaitBind and ("Stand still and tap your "..directions[selected].." weave") or "Binding canceled"
-end)
-on(UIS.InputBegan,function(input)
-    if busy or not awaitBind or input.UserInputType~=Enum.UserInputType.Touch then return end
-    local dir=directions[selected]
-    local h,root=info(me)
-    if not root or h.Health<=0 then return end
-    local candidate
-    for _,obj in ipairs(pg:GetGuiObjectsAtPosition(input.Position.X,input.Position.Y)) do
-        if obj:IsDescendantOf(gui) then return end
-        local cur=obj
-        while cur and cur~=pg and not cur:IsA("GuiButton") do cur=cur.Parent end
-        if cur and cur~=pg then candidate=cur break end
-    end
-    if not usable(candidate) then saveDirection(dir,"bindFailed",{error="No usable button at tap"}) return end
-    local known=directionOf(candidate)
-    if known and known~=dir then status.Text="Tap the "..dir.." button" saveDirection(dir,"bindFailed",{name=candidate.Name,error=status.Text}) return end
-    for other,obj in pairs(buttons) do
-        if other~=dir and candidate==obj then status.Text="Already bound to "..other return end
-    end
-    local v=axis(root,dir)
-    if not v then return end
-    local origin=root.Position
-    local started=os.clock()
-    awaitBind=false
-    busy=true
-    local peak=0
-    repeat
-        Run.Heartbeat:Wait()
-        if not alive or h.RootPart~=root or h.Health<=0 then busy=false return end
-        peak=math.max(peak,flat(root.Position-origin):Dot(v))
-    until os.clock()-started>=.38
-    busy=false
-    local stamp=weaveTimes[dir]
-    if peak<2 or stamp<started-.06 then
-        saveDirection(dir,"bindFailed",{name=candidate.Name,studs=math.round(peak*100)/100,id=stamp>=started-.06 and weaveIds[dir] or nil})
-        status.Text="No "..dir.." weave verified · wait for cooldown and bind again"
-        return
-    end
-    buttons[dir]=candidate
-    misses[dir]=0
-    status.Text=dir.." bound · "..candidate.Name
-    saveDirection(dir,"dodgeButtonBound",{name=candidate.Name,id=weaveIds[dir],studs=math.round(peak*100)/100})
-end)
-on(reopen.Activated,function() panel.Visible=true reopen.Visible=false end)
-on(close.Activated,function() gui:Destroy() end)
+
 local cameraConn
 local function cameraChanged()
     if cameraConn then cameraConn:Disconnect() end
@@ -1038,19 +863,9 @@ on(gui.Destroying,function()
     stopNative()
     release()
     clearAlert()
-    clearBindConnections()
     for _,c in ipairs(buttonObservers) do c:Disconnect() end
     for p in pairs(watched) do clear(p) end
     if cameraConn then cameraConn:Disconnect() end
     for _,c in ipairs(bonds) do c:Disconnect() end
 end)
-refresh()
-if inputAllowed() then
-    enabled=true
-    toggle.Text="Disable"
-    status.Text=monitoringText()
-else
-    pauseInput("Input unavailable · recording continues.")
-end
-task.delay(3,function() if alive and enabled then refresh() end end)
-
+switch(false)
