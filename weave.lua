@@ -265,7 +265,7 @@ local function stopNative()
     end
     return true
 end
-local function mobileInput(choice,h)
+local function mobileInput(choice,h,cue)
     local target=resolveBack()
     assert(target and target.Name:upper()=="WEAVEBACK" and visibleInGui(target)
         and controlAllowed(target) and target.Interactable,"Set WEAVEBACK first")
@@ -309,7 +309,9 @@ local function mobileInput(choice,h)
     until os.clock()-started>=.42
     local animation=lastWeave>=started
     local confirmed=animation and travel>=2
-    log("nativeDodgeCheck",{button=target.Name,buttonEvent=buttonActivity>before,
+    log("nativeDodgeCheck",{id=cue and cue.id,
+        cueToWeaveMs=cue and animation and math.round((lastWeave-cue.t)*1000) or nil,
+        button=target.Name,buttonEvent=buttonActivity>before,
         animation=animation,backStuds=math.round(travel*100)/100,confirmed=confirmed})
     return confirmed
 end
@@ -392,7 +394,7 @@ local function choose(mine,attacker,forceBack)
     end
     return best
 end
-local function dodge(attacker)
+local function dodge(attacker,cue)
     if not enabled or busy or UIS:GetFocusedTextBox() or os.clock()-math.max(lastDodge,lastWeave)<.7 then return false end
     local h,mine=info(me)
     if not h or h.Health<=0 or h.Sit or not attacker.Parent then return false end
@@ -412,7 +414,7 @@ local function dodge(attacker)
                     mobileAlert(choice)
                     return
                 end
-                local observed=mobileInput(choice,h)
+                local observed=mobileInput(choice,h,cue)
                 if not observed then
                     misses=misses+1
                     nativeUnavailable=misses>=2
@@ -470,8 +472,7 @@ local function predict(id,age,d,facing,closing,lateral,speed)
         return false
     end
     if d<=3.8 then return true end
-    if facing<.65 then return false end
-    if d<=5.5 then return true end
+    if d<=5.5 then return facing>=.60 end
     local range=(id=="92190420950241" and 7.5 or 6.5)
     if facing>=.88 and d<=range and closing>=-2 then return true end
     if closing<2 or facing<.76 then return false end
@@ -637,7 +638,7 @@ evaluateCues=function()
         local who=Players:GetPlayerFromCharacter(best.character)
         local name=who and actor(who) or "unknown"
         local ms=math.round((now-best.t)*1000)
-        if dodge(best.root) then
+        if dodge(best.root,best) then
             best.used=true
             lastThreat={id=best.id,actor=name,start=best.t,sent=now}
             log("threat",{id=best.id,actor=name,cueToDecisionMs=ms,priority=best.priority})
