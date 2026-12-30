@@ -137,7 +137,7 @@ local function refresh()
                 for _,k in ipairs(entry.inputTypes or {}) do table.insert(inputs,tostring(k)) end
                 log("boundAction",{name=tostring(name),inputs=inputs})
             end
-            if n:find("dodge",1,true) or n:find("evade",1,true) then
+            if n:find("dodge",1,true) or n:find("evade",1,true) or n:find("weave",1,true) then
                 for _,k in ipairs(entry.inputTypes or {}) do
                     if typeof(k)=="EnumItem" and k.EnumType==Enum.KeyCode and vk[k.Name] then
                         table.insert(keys,k)
@@ -285,7 +285,11 @@ local function choose(mine,attacker)
     }
     local params=RaycastParams.new()
     params.FilterType=Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances={me.Character}
+    local excluded={}
+    for _,p in ipairs(Players:GetPlayers()) do
+        if p.Character then table.insert(excluded,p.Character) end
+    end
+    params.FilterDescendantsInstances=excluded
     local origin=mine.Position
     local away=flat(origin-attacker.Position)
     local best,score=nil,-math.huge
@@ -314,24 +318,53 @@ local function choose(mine,attacker)
     end
     return best
 end
+-- Brief world-space movement for devices without a verified native dodge binding.
+-- Runs after the default input controller and leaves all touch controls enabled.
+local pulse, pulseSerial=nil,0
+local renderName="HazelWeaveMove_"..tostring(me.UserId)
+local function stopPulse()
+    pulseSerial=pulseSerial+1
+    if pulse then
+        Run:UnbindFromRenderStep(renderName)
+        pulse=nil
+    end
+end
+local function startPulse(choice,h,root)
+    stopPulse()
+    pulseSerial=pulseSerial+1
+    local serial=pulseSerial
+    local origin=root.Position
+    local untilTime=os.clock()+.16
+    pulse={humanoid=h}
+    Run:BindToRenderStep(renderName,Enum.RenderPriority.Input.Value+1,function()
+        if not alive or not enabled or h.Health<=0 or not root.Parent or os.clock()>=untilTime then
+            stopPulse()
+            if root.Parent then
+                log("moveResult",{direction=choice.name,displacement=(flat(root.Position-origin)).Magnitude})
+            end
+            return
+        end
+        h:Move(choice.v,false)
+    end)
+    log("moveDodge",{direction=choice.name,duration=.16})
+end
 local function dodge(attacker)
-    if not UIS.TouchEnabled and not UIS.KeyboardEnabled then return false end
-    if not enabled or busy or UIS:GetFocusedTextBox() or os.clock()-lastDodge<.7 then return end
+    if not enabled or busy or UIS:GetFocusedTextBox() or os.clock()-lastDodge<.5 then return false end
     local h,mine=info(me)
-    if not h or h.Health<=0 or h.Sit or not attacker.Parent then return end
+    if not h or h.Health<=0 or h.Sit or not attacker.Parent then return false end
     local choice=choose(mine,attacker)
-    if not choice and not UIS.TouchEnabled then
-        log("dodgeSkipped",{reason="No clear supported path"})
-        status.Text="Dodge skipped · no clear path"
-        return
+    if not choice then
+        log("dodgeSkipped",{reason="No clear path"})
+        return false
     end
     busy=true
-    lastDodge,lastChoice=os.clock(),choice and choice.name or nil
+    lastDodge,lastChoice=os.clock(),choice.name
     task.spawn(function()
         local ok,err=pcall(function()
             if not alive or not enabled then return end
-            if UIS.TouchEnabled then
-                mobileAlert(choice)
+            if UIS.TouchEnabled or source~="binding found" then
+                startPulse(choice,h,mine)
+                status.Text="Movement dodge · "..choice.name
                 return
             end
             for _,k in ipairs({choice.key,key}) do
@@ -341,15 +374,14 @@ local function dodge(attacker)
                 end
             end
             log("dodgeAttempt",{direction=choice.name,key=key.Name,binding=source})
-            status.Text="Input sent · "..choice.name.." · "..source
+            status.Text="Native input sent · "..choice.name
             task.wait(.09)
         end)
         release()
         busy=false
         if not ok and alive then
             log("dodgeFailed",{reason=tostring(err)})
-            status.Text="Dodge failed · "..tostring(err):sub(1,100)
-            capture("dodge failed")
+            status.Text="Dodge failed · "..tostring(err):sub(1,90)
         end
     end)
     return true
@@ -453,7 +485,7 @@ local function evaluateCues()
     local best,bestScore=nil,-math.huge
     for p,cue in pairs(cues) do
         local age=now-cue.t
-        if age>.85 or p.Character~=cue.character or not cue.root.Parent or not cue.track.IsPlaying then
+        if age>.55 or p.Character~=cue.character or not cue.root.Parent or not cue.track.IsPlaying then
             cues[p]=nil
         elseif not cue.used then
             local root=cue.root
@@ -472,8 +504,9 @@ local function evaluateCues()
                         if #recent>100 then table.remove(recent,1) end
                         log("candidate",{actor=actor(p),id=cue.id,distance=d,facing=facing,priority=cue.priority})
                     end
-                    local ready=d<=4.2 or contact<=.18 or age>=.2
-                        or (cue.action and facing>=.7 and closing>=4 and contact<=.35) or (cue.action and d<=6 and closing>2)
+                    local ready=d<=3.8 or contact<=.18
+                        or (cue.action and facing>=.7 and closing>=3 and contact<=.42)
+                        or (cue.action and d<=5.5 and facing>=.65 and age<=.4)
                     if ready then
                         local score=facing*2-d/8.5+math.min(4,math.max(0,closing))*.15
                         local params=RaycastParams.new()
@@ -500,7 +533,7 @@ local function evaluateCues()
         end
     end
     if best then
-        if now-lastDodge>=.7 then
+        if now-lastDodge>=.5 then
             log("threat",{id=best.id,age=now-best.t,priority=best.priority})
             if dodge(best.root) then best.used=true end
         end
@@ -509,7 +542,7 @@ end
 local cueClock=0
 on(Run.Heartbeat,function(dt)
     cueClock=cueClock+dt
-    if cueClock>=.05 then cueClock=0 evaluateCues() end
+    if cueClock>=.03 then cueClock=0 evaluateCues() end
 end)
 local tickClock=0
 on(Run.Heartbeat,function(dt)
@@ -547,6 +580,7 @@ end
 local function pauseInput(message)
     enabled=false
     release()
+    stopPulse()
     toggle.Text="Enable"
     status.Text=message
 end
@@ -561,7 +595,7 @@ on(UIS:GetPropertyChangedSignal("TouchEnabled"),function()
 end)
 local function monitoringText()
     if UIS.TouchEnabled then
-        return "Touch alerts · tap the game dodge button"
+        return "Auto movement · native touch controls preserved"
     end
     return "Monitoring · "..key.Name.." ("..source..")"
 end
@@ -571,7 +605,7 @@ on(toggle.Activated,function()
         return
     end
     enabled=not enabled
-    if not enabled then release() end
+    if not enabled then release() stopPulse() end
     if enabled then refresh() end
     toggle.Text=enabled and "Disable" or "Enable"
     status.Text=enabled and monitoringText() or "Disabled · recording continues"
@@ -607,7 +641,7 @@ local function shortTrace(trace)
     local out={}
     local important={
         cue=true,candidate=true,threat=true,damage=true,correlation=true,
-        dodgeAlert=true,dodgeFailed=true,dodgeSkipped=true,dodgeAttempt=true,
+        moveDodge=true,moveResult=true,dodgeAlert=true,dodgeFailed=true,dodgeSkipped=true,dodgeAttempt=true,
         touchDodgeAttempt=true,dodgeButtonBound=true,dodgeButtonInput=true,
         dodgeButtonEvent=true,bindHitTest=true,boundAction=true,
         signalTestStarted=true,signalTestResult=true,signalSelected=true,marker=true
@@ -772,6 +806,7 @@ on(workspace:GetPropertyChangedSignal("CurrentCamera"),cameraChanged)
 cameraChanged()
 on(gui.Destroying,function()
     alive,enabled=false,false
+    stopPulse()
     release()
     clearAlert()
     for _,c in ipairs(buttonObservers) do c:Disconnect() end
