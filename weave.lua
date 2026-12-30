@@ -52,7 +52,7 @@ local toggle=button("Disable",12,44,150)
 local mark=button("Mark event",174,44,154)
 local copy=button("Copy trace",12,80,150)
 local bind=button("Set dodge button",174,80,154)
-local signalButton=button("Signal: Activated",12,116,150)
+local signalButton=button("Native touch",12,116,150)
 local testButton=button("Test dodge",174,116,154)
 local status=label("Starting…",12,154,316,96)
 status.TextYAlignment=Enum.TextYAlignment.Top
@@ -235,17 +235,43 @@ local function findTouchControls(direction)
 end
 local signalModes={"Activated","MouseButton1Click","MouseButton1Down"}
 local signalIndex=1
+-- Send a real touch to the explicitly bound game button when supported.
+local virtual, activeTouch=nil,nil
+local nativeLast=-math.huge
+local function stopNative()
+    local touch=activeTouch
+    if touch then
+        activeTouch=nil
+        pcall(function() touch.device:SendTouch(touch.id,Enum.UserInputState.End,touch.pos) end)
+    end
+end
 local function mobileInput(choice,humanoid)
-    assert(type(firesignal)=="function","Executor cannot activate native buttons")
-    local directional,generic=findTouchControls(choice.name)
-    local button=directional or generic
-    assert(button,"No named visible dodge button found")
-    local signalName=signalModes[signalIndex]
-    log("touchDodgeAttempt",{direction=directional and choice.name or "game default",
-        button=button.Name,signal=signalName})
-    firesignal(button[signalName])
-    status.Text=directional and ("Native button sent · "..choice.name)
-        or "Native dodge sent · game chooses direction"
+    local target=boundButton
+    assert(target and target.Parent and visibleInGui(target) and controlAllowed(target),
+        "Bind the game's dodge button first")
+    assert(not activeTouch,"Dodge touch already active")
+    assert(os.clock()-nativeLast>=.7,"Dodge cooldown")
+    local size=target.AbsoluteSize
+    assert(size.X>8 and size.Y>8,"Dodge button has no usable size")
+    local pos=target.AbsolutePosition+size/2
+    local hits=pg:GetGuiObjectsAtPosition(pos.X,pos.Y)
+    local found=false
+    for _,obj in ipairs(hits) do
+        if obj==target or obj:IsDescendantOf(target) then found=true break end
+    end
+    assert(found,"Dodge button is covered or off screen")
+    if not virtual then virtual=UIS:CreateVirtualInput() end
+    assert(virtual,"Virtual touch unavailable")
+    local touch={device=virtual,id=97,pos=pos}
+    activeTouch=touch
+    nativeLast=os.clock()
+    local ok,err=pcall(function()
+        virtual:SendTouch(touch.id,Enum.UserInputState.Begin,pos)
+        task.wait(.07)
+    end)
+    if activeTouch==touch then stopNative() end
+    assert(ok,tostring(err))
+    log("touchDodgeAttempt",{button=target.Name,direction="game default",signal="SendTouch"})
 end
 local alertStroke,alertSerial=nil,0
 local function clearAlert()
@@ -325,38 +351,8 @@ local function choose(mine,attacker)
     end
     return best
 end
--- Brief world-space movement for devices without a verified native dodge binding.
--- Runs after the default input controller and leaves all touch controls enabled.
-local pulse, pulseSerial=nil,0
-local renderName="HazelWeaveMove_"..tostring(me.UserId)
-local function stopPulse()
-    pulseSerial=pulseSerial+1
-    if pulse then
-        Run:UnbindFromRenderStep(renderName)
-        pulse=nil
-    end
-end
-local function startPulse(choice,h,root)
-    stopPulse()
-    pulseSerial=pulseSerial+1
-    local serial=pulseSerial
-    local origin=root.Position
-    local untilTime=os.clock()+.34
-    pulse={humanoid=h}
-    Run:BindToRenderStep(renderName,Enum.RenderPriority.Input.Value+1,function()
-        if not alive or not enabled or h.Health<=0 or not root.Parent or os.clock()>=untilTime then
-            stopPulse()
-            if root.Parent then
-                log("moveResult",{direction=choice.name,displacement=(flat(root.Position-origin)).Magnitude})
-            end
-            return
-        end
-        h:Move(choice.v,false)
-    end)
-    log("moveDodge",{direction=choice.name,duration=.34})
-end
 local function dodge(attacker)
-    if not enabled or busy or UIS:GetFocusedTextBox() or os.clock()-lastDodge<.5 then return false end
+    if not enabled or busy or UIS:GetFocusedTextBox() or os.clock()-lastDodge<.7 then return false end
     local h,mine=info(me)
     if not h or h.Health<=0 or h.Sit or not attacker.Parent then return false end
     local choice=choose(mine,attacker)
@@ -369,11 +365,12 @@ local function dodge(attacker)
     task.spawn(function()
         local ok,err=pcall(function()
             if not alive or not enabled then return end
-            if UIS.TouchEnabled or source~="binding found" then
-                startPulse(choice,h,mine)
-                status.Text="Movement dodge · "..choice.name
+            if UIS.TouchEnabled then
+                mobileInput(choice,h)
+                status.Text="Game dodge touch sent · game controls distance"
                 return
             end
+            assert(source=="binding found","No native dodge key binding found")
             for _,k in ipairs({choice.key,key}) do
                 if not UIS:IsKeyDown(k) then
                     send(k,true)
@@ -540,7 +537,7 @@ local function evaluateCues()
         end
     end
     if best then
-        if now-lastDodge>=.5 then
+        if now-lastDodge>=.7 then
             log("threat",{id=best.id,age=now-best.t,priority=best.priority})
             if dodge(best.root) then best.used=true end
         end
@@ -587,7 +584,7 @@ end
 local function pauseInput(message)
     enabled=false
     release()
-    stopPulse()
+    stopNative()
     toggle.Text="Enable"
     status.Text=message
 end
@@ -602,7 +599,7 @@ on(UIS:GetPropertyChangedSignal("TouchEnabled"),function()
 end)
 local function monitoringText()
     if UIS.TouchEnabled then
-        return "Auto movement · native touch controls preserved"
+        return "Native dodge · bind game button first"
     end
     return "Monitoring · "..key.Name.." ("..source..")"
 end
@@ -612,20 +609,17 @@ on(toggle.Activated,function()
         return
     end
     enabled=not enabled
-    if not enabled then release() stopPulse() end
+    if not enabled then release() stopNative() end
     if enabled then refresh() end
     toggle.Text=enabled and "Disable" or "Enable"
     status.Text=enabled and monitoringText() or "Disabled · recording continues"
 end)
 on(mark.Activated,function() capture("manual") status.Text="Saving incident…" end)
 on(signalButton.Activated,function()
-    signalIndex=signalIndex%#signalModes+1
-    signalButton.Text="Signal: "..signalModes[signalIndex]
-    log("signalSelected",{signal=signalModes[signalIndex]})
-    status.Text="Selected "..signalModes[signalIndex].." · use Test dodge"
+    status.Text="Bind the game's dodge button, then tap Test dodge."
 end)
 on(testButton.Activated,function()
-    log("signalTestStarted",{signal=signalModes[signalIndex],button=boundButton and boundButton.Name or "none"})
+    log("signalTestStarted",{signal="SendTouch",button=boundButton and boundButton.Name or "none"})
     if not UIS.TouchEnabled then status.Text="Signal test is for mobile." return end
     if not boundButton or not boundButton.Parent or not controlAllowed(boundButton) then
         status.Text="Set the actual dodge button first."
@@ -637,7 +631,7 @@ on(testButton.Activated,function()
     log("signalTestResult",{ok=ok,error=not ok and tostring(err) or nil})
     capture("signal test")
     if ok then
-        status.Text="Test sent · "..signalModes[signalIndex].." · check for dodge"
+        status.Text="Touch sent · check actual dodge movement"
     else
         log("dodgeFailed",{reason=tostring(err)})
         status.Text="Test failed · "..tostring(err):sub(1,85)
@@ -813,7 +807,7 @@ on(workspace:GetPropertyChangedSignal("CurrentCamera"),cameraChanged)
 cameraChanged()
 on(gui.Destroying,function()
     alive,enabled=false,false
-    stopPulse()
+    stopNative()
     release()
     clearAlert()
     for _,c in ipairs(buttonObservers) do c:Disconnect() end
