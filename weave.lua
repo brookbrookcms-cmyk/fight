@@ -52,7 +52,7 @@ local toggle=button("Disable",12,44,150)
 local mark=button("Mark event",174,44,154)
 local copy=button("Copy trace",12,80,150)
 local bind=button("Set dodge button",174,80,154)
-local signalButton=button("Native touch",12,116,150)
+local signalButton=button("Direction · back",12,116,150)
 local testButton=button("Test dodge",174,116,154)
 local status=label("Starting…",12,154,316,96)
 status.TextYAlignment=Enum.TextYAlignment.Top
@@ -189,7 +189,28 @@ local function controlAllowed(obj)
     end
     return cur==pg
 end
-local boundButton,awaitBind=nil,false
+local buttons,misses,sideIds={},{},{}
+local directions={"back","left","right"}
+local selected,awaitBind=1,false
+local lastWeave=-math.huge
+local recentAction,actionTime=nil,-math.huge
+local function directionOf(obj)
+    local name=obj.Name:lower():gsub("[^a-z]","")
+    for _,dir in ipairs(directions) do
+        for _,kind in ipairs({"weave","dodge","evade"}) do
+            if name==kind..dir or name==dir..kind or name==kind..dir.."button" then return dir end
+        end
+    end
+end
+local function usable(obj)
+    return obj and obj.Parent and obj.Interactable and visibleInGui(obj) and controlAllowed(obj)
+        and obj.AbsoluteSize.X>8 and obj.AbsoluteSize.Y>8
+end
+local function axis(root,dir)
+    local v=flat(dir=="back" and -root.CFrame.LookVector or root.CFrame.RightVector)
+    if v.Magnitude<.01 then return nil end
+    return dir=="left" and -v.Unit or v.Unit
+end
 local buttonObservers={}
 local buttonActivity=0
 local function observeButton(obj)
@@ -212,51 +233,30 @@ local function observeButton(obj)
         end))
     end
 end
-local function findTouchControls(direction)
-    if boundButton and boundButton.Parent and visibleInGui(boundButton) and controlAllowed(boundButton) then
-        return nil,boundButton
-    end
-    local generic,directional=nil,nil
+local nextScan=0
+local function scan(force)
+    if not force and os.clock()<nextScan then return end
+    nextScan=os.clock()+1
+    local matches={}
     for _,obj in ipairs(pg:GetDescendants()) do
-        if not obj:IsDescendantOf(gui) and obj:IsA("GuiButton") and visibleInGui(obj)
-            and controlAllowed(obj) and obj.Interactable and obj.AbsoluteSize.X>8 and obj.AbsoluteSize.Y>8 then
-            local name=string.lower(obj.Name):gsub("[^%a]","")
-            local txt=obj:IsA("TextButton") and string.lower(obj.Text):gsub("[^%a]","") or ""
-            if name:find("dodge",1,true) or name:find("evade",1,true)
-                or txt:find("dodge",1,true) or txt:find("evade",1,true) then
-                if name:find(direction,1,true) or txt:find(direction,1,true) then
-                    directional=obj
-                elseif not (name:find("left",1,true) or name:find("right",1,true)
-                    or name:find("back",1,true) or txt:find("left",1,true)
-                    or txt:find("right",1,true) or txt:find("back",1,true)) then
-                    generic=obj
-                end
+        if obj:IsA("GuiButton") and not obj:IsDescendantOf(gui) then
+            local dir=directionOf(obj)
+            if dir and usable(obj) then
+                if matches[dir]==nil then matches[dir]=obj else matches[dir]=false end
             end
         end
     end
-    return directional,generic
-end
-local function resolveBack()
-    if boundButton and visibleInGui(boundButton) and controlAllowed(boundButton) then return boundButton end
-    local match
-    for _,obj in ipairs(pg:GetDescendants()) do
-        if obj:IsA("GuiButton") and obj.Name:upper()=="WEAVEBACK" and visibleInGui(obj)
-            and controlAllowed(obj) and obj.Interactable then
-            if match then return nil end
-            match=obj
+    for _,dir in ipairs(directions) do
+        if not usable(buttons[dir]) then
+            buttons[dir]=matches[dir] or nil
+            if buttons[dir] then
+                misses[dir]=0
+                log("dodgeButtonBound",{name=buttons[dir].Name,direction=dir})
+            end
         end
     end
-    if match then
-        boundButton=match
-        observeButton(match)
-        log("dodgeButtonBound",{name=match.Name})
-    end
-    return match
 end
 local virtual,activeTouch=nil,nil
-local nativeUnavailable=false
-local misses=0
-local lastWeave=-math.huge
 local function stopNative()
     local touch=activeTouch
     if touch then
@@ -266,9 +266,10 @@ local function stopNative()
     return true
 end
 local function mobileInput(choice,h,cue)
-    local target=resolveBack()
-    assert(target and target.Name:upper()=="WEAVEBACK" and visibleInGui(target)
-        and controlAllowed(target) and target.Interactable,"Set WEAVEBACK first")
+    local dir=choice.name
+    local target=buttons[dir]
+    assert(usable(target),"Bind "..dir.." dodge first")
+    observeButton(target)
     local root=h.RootPart
     assert(root and not activeTouch,"Wait for character or previous touch")
     local size=target.AbsoluteSize
@@ -279,20 +280,18 @@ local function mobileInput(choice,h,cue)
         if obj==target or obj:IsDescendantOf(target) then found=true break end
         if obj:IsA("GuiButton") or obj.Active then break end
     end
-    assert(found,"WEAVEBACK hidden or covered")
+    assert(found,dir.." button hidden or covered")
     virtual=virtual or UIS:CreateVirtualInput()
     assert(virtual,"Virtual touch unavailable")
     -- AbsolutePosition is relative to the Core UI safe area.
     virtual.ScreenInsets=Enum.ScreenInsets.CoreUISafeInsets
     local origin=root.Position
-    local back=-flat(root.CFrame.LookVector)
-    assert(back.Magnitude>.01,"No horizontal facing")
-    back=back.Unit
+    local vector=assert(axis(root,dir),"No horizontal facing")
     local before=buttonActivity
     local started=os.clock()
     local touch={device=virtual,pos=pos}
     activeTouch=touch
-    log("touchDodgeAttempt",{button=target.Name,direction="back",signal="SendTouch"})
+    log("touchDodgeAttempt",{button=target.Name,direction=dir,signal="SendTouch"})
     local ok,err=pcall(function()
         virtual:SendTouch(97,Enum.UserInputState.Begin,pos)
         task.wait(.08)
@@ -305,14 +304,20 @@ local function mobileInput(choice,h,cue)
     repeat
         Run.Heartbeat:Wait()
         if not alive or h.Health<=0 or h.RootPart~=root or me.Character~=h.Parent then return false end
-        travel=math.max(travel,flat(root.Position-origin):Dot(back))
+        travel=math.max(travel,flat(root.Position-origin):Dot(vector))
     until os.clock()-started>=.42
-    local animation=lastWeave>=started
-    local confirmed=animation and travel>=2
-    log("nativeDodgeCheck",{id=cue and cue.id,
-        cueToWeaveMs=cue and animation and math.round((lastWeave-cue.t)*1000) or nil,
-        button=target.Name,buttonEvent=buttonActivity>before,
-        animation=animation,backStuds=math.round(travel*100)/100,confirmed=confirmed})
+    local event=buttonActivity>before
+    local stamp=dir=="back" and lastWeave or actionTime
+    local animation=stamp>=started and (dir=="back" or
+        (recentAction~="95806400781357" and (not sideIds[dir] or recentAction==sideIds[dir])))
+    local confirmed=animation and travel>=2 and (dir=="back" or event)
+    if confirmed and dir~="back" then
+        lastWeave=stamp
+    end
+    log("nativeDodgeCheck",{id=cue and cue.id,direction=dir,
+        cueToWeaveMs=cue and animation and math.round((stamp-cue.t)*1000) or nil,
+        button=target.Name,buttonEvent=event,animation=animation,
+        studs=math.round(travel*100)/100,confirmed=confirmed})
     return confirmed
 end
 local alertStroke,alertSerial=nil,0
@@ -322,8 +327,7 @@ local function clearAlert()
 end
 local function mobileAlert(choice)
     clearAlert()
-    local directional,generic=findTouchControls(choice and choice.name or "back")
-    local target=directional or generic
+    local target=buttons[choice.name]
     if target then
         alertStroke=Instance.new("UIStroke")
         alertStroke.Name="WeaveAlert"
@@ -340,13 +344,13 @@ local function mobileAlert(choice)
     status.Text="Dodge now · suggested "..direction.." · tap game button"
 end
 local lastDodge,lastChoice=-math.huge,nil
-local function choose(mine,attacker,forceBack)
-    local cam=workspace.CurrentCamera
-    if not cam then return nil end
-    local f,r=flat(cam.CFrame.LookVector),flat(cam.CFrame.RightVector)
+local function choose(mine,attacker,mobile)
+    local frame=mobile and mine or workspace.CurrentCamera
+    if not frame then return nil end
+    local f,r=flat(frame.CFrame.LookVector),flat(frame.CFrame.RightVector)
     if f.Magnitude<.01 or r.Magnitude<.01 then return nil end
     f,r=f.Unit,r.Unit
-    if forceBack then f=flat(mine.CFrame.LookVector) if f.Magnitude<.01 then return nil end f=f.Unit end
+    if mobile then scan(false) end
     local options={
         {name="left",key=Enum.KeyCode.A,op=Enum.KeyCode.D,v=-r},
         {name="right",key=Enum.KeyCode.D,op=Enum.KeyCode.A,v=r},
@@ -363,10 +367,10 @@ local function choose(mine,attacker,forceBack)
     local away=flat(origin-attacker.Position)
     local best,score=nil,-math.huge
     for _,o in ipairs(options) do
-        if (not forceBack or o.name=="back") and (UIS.TouchEnabled or (o.key~=key and not UIS:IsKeyDown(o.op))) then
+        if (mobile and usable(buttons[o.name])) or (not mobile and o.key~=key and not UIS:IsKeyDown(o.op)) then
             local wall=workspace:Raycast(origin,o.v*6.5,params)
             local head=workspace:Raycast(origin+Vector3.new(0,1.5,0),o.v*6.5,params)
-            local dest=origin+o.v*6
+            local dest=origin+o.v*4
             local ground=true
             for _,distance in ipairs({2,4,6}) do
                 local probe=origin+o.v*distance+Vector3.new(0,2,0)
@@ -377,7 +381,11 @@ local function choose(mine,attacker,forceBack)
             end
             if not wall and not head and ground then
                 local value=(away+o.v*4).Magnitude-away.Magnitude
-                value=value+math.abs(o.v:Dot(flat(attacker.CFrame.RightVector)))*.7
+                local side=flat(attacker.CFrame.RightVector)
+                local projected=away-flat(attacker.AssemblyLinearVelocity)*.18
+                local clearance=math.abs((projected+o.v*4):Dot(side))
+                value=value+math.min(4,clearance)*.82
+                if mobile and (misses[o.name] or 0)>=2 then value=value-100 end
                 if o.name==lastChoice then value=value-.15 end
                 for _,p in ipairs(Players:GetPlayers()) do
                     if p~=me then
@@ -409,21 +417,20 @@ local function dodge(attacker,cue)
         local ok,err=pcall(function()
             if not alive or not enabled then return end
             if UIS.TouchEnabled then
-                if nativeUnavailable then
-                    resolveBack()
+                local dir=choice.name
+                if (misses[dir] or 0)>=2 then
                     mobileAlert(choice)
                     return
                 end
                 local observed=mobileInput(choice,h,cue)
                 if not observed then
-                    misses=misses+1
-                    nativeUnavailable=misses>=2
+                    misses[dir]=(misses[dir] or 0)+1
                     mobileAlert(choice)
                     status.Text="Native touch unconfirmed · tap highlighted dodge"
                     capture("native input unconfirmed")
                 else
-                    misses=0
-                    status.Text="Back weave observed"
+                    misses[dir]=0
+                    status.Text=dir.." weave observed"
                 end
                 return
             end
@@ -443,7 +450,7 @@ local function dodge(attacker,cue)
         if not ok and alive then
             log("dodgeFailed",{reason=tostring(err)})
             if UIS.TouchEnabled then
-                nativeUnavailable=true
+                misses[choice.name]=2
                 mobileAlert(choice)
                 status.Text="Native touch failed · tap highlighted dodge"
             else
@@ -539,7 +546,8 @@ local function watch(p,c)
                     pos=root and vec(root.Position) or nil})
             end
             if p==me then
-                if id=="95806400781357" then lastWeave=os.clock() end
+                if id and (id=="95806400781357" or id==sideIds.left or id==sideIds.right) then lastWeave=os.clock() end
+                if id and track.Priority.Name:match("^Action") then recentAction,actionTime=id,os.clock() end
                 if id and (track.Priority.Name=="Movement" or track.Priority.Name=="Idle") then
                     locomotion[id]=true
                 end
@@ -551,7 +559,7 @@ local function watch(p,c)
             local priority=track.Priority.Name
             local action=priority=="Action" or priority=="Action2" or priority=="Action3" or priority=="Action4"
             if not action then return end
-            if id=="95806400781357" or id=="71419197088008" then return end
+            if id==sideIds.left or id==sideIds.right or id=="95806400781357" or id=="71419197088008" then return end
             cues[p]={id=id,t=os.clock(),root=root,character=c,track=track,action=action,priority=priority,
                 logged=false,used=false}
             log("cue",{actor=actor(p),id=id,priority=priority,distance=d})
@@ -699,7 +707,10 @@ on(UIS:GetPropertyChangedSignal("TouchEnabled"),function()
 end)
 local function monitoringText()
     if UIS.TouchEnabled then
-        return resolveBack() and "WEAVEBACK ready · test while still" or "Set WEAVEBACK first"
+        scan(true)
+        local ready={}
+        for _,d in ipairs(directions) do if usable(buttons[d]) then table.insert(ready,d) end end
+        return #ready>0 and ("Auto · "..table.concat(ready," / ")) or "Select direction and set dodge button"
     end
     return "Monitoring · "..key.Name.." ("..source..")"
 end
@@ -709,7 +720,7 @@ on(toggle.Activated,function()
         return
     end
     enabled=not enabled
-    if enabled then nativeUnavailable=false misses=0 end
+    if enabled then table.clear(misses) end
     if not enabled then release() stopNative() end
     if enabled then refresh() end
     toggle.Text=enabled and "Disable" or "Enable"
@@ -717,25 +728,33 @@ on(toggle.Activated,function()
 end)
 on(mark.Activated,function() capture("manual") status.Text="Saving incident…" end)
 on(signalButton.Activated,function()
-    status.Text="Bind the game's dodge button, then tap Test dodge."
+    if busy then return end
+    awaitBind=false
+    selected=selected%3+1
+    local dir=directions[selected]
+    signalButton.Text="Direction · "..dir
+    scan(true)
+    status.Text=usable(buttons[dir]) and (dir.." · "..buttons[dir].Name.." · Test dodge")
+        or ("Tap Set dodge button, then your "..dir.." weave")
 end)
 on(testButton.Activated,function()
-    if not UIS.TouchEnabled then status.Text="Mobile test only" return end
+    if not UIS.TouchEnabled or busy then return end
+    local dir=directions[selected]
+    scan(true)
     local h=info(me)
-    if not h or h.Health<=0 or not resolveBack() then status.Text="Bind WEAVEBACK first" return end
-    if busy or os.clock()-math.max(lastDodge,lastWeave)<.7 then status.Text="Wait for cooldown" return end
+    if not h or h.Health<=0 or not usable(buttons[dir]) then status.Text="Bind "..dir.." first" return end
+    if os.clock()-math.max(lastDodge,lastWeave)<.7 then status.Text="Wait for cooldown" return end
     awaitBind=false
     busy=true
     lastDodge=os.clock()
-    status.Text="Checking back weave…"
-    local ok,result=pcall(mobileInput,{name="back"},h)
+    status.Text="Checking "..dir.." weave…"
+    local ok,result=pcall(mobileInput,{name=dir},h)
     busy=false
     if not alive then return end
-    nativeUnavailable=not (ok and result)
-    if not nativeUnavailable then misses=0 end
-    log("signalTestResult",{ok=not nativeUnavailable,error=not ok and tostring(result) or nil})
+    misses[dir]=(ok and result) and 0 or 2
+    log("signalTestResult",{direction=dir,ok=ok and result==true,error=not ok and tostring(result) or nil})
     status.Text=not ok and tostring(result):sub(1,100) or
-        (result and "Back weave observed" or "No confirmed weave · alerts only")
+        (result and dir.." weave observed" or dir.." unconfirmed · rebind or retest")
     capture("signal test")
 end)
 local exportFrame
@@ -845,59 +864,54 @@ on(copy.Activated,function()
     setData(short)
     status.Text="Trace export open"
 end)
+local function clearBindConnections() awaitBind=false end
 on(bind.Activated,function()
-    if not UIS.TouchEnabled then status.Text="Touch binding is for mobile." return end
+    if busy or not UIS.TouchEnabled then return end
     awaitBind=not awaitBind
-    if not awaitBind then status.Text="Binding canceled" return end
-    status.Text="Tap the game's dodge button once."
+    status.Text=awaitBind and ("Stand still and tap your "..directions[selected].." weave") or "Binding canceled"
 end)
-local bindConnections={}
-local bindSerial=0
-local function clearBindConnections()
-    for _,c in ipairs(bindConnections) do c:Disconnect() end
-    table.clear(bindConnections)
-end
 on(UIS.InputBegan,function(input)
     if busy or not awaitBind or input.UserInputType~=Enum.UserInputType.Touch then return end
-    clearBindConnections()
-    bindSerial=bindSerial+1
-    local serial=bindSerial
-    local pos=input.Position
-    local objects=pg:GetGuiObjectsAtPosition(pos.X,pos.Y)
-    local seen,names={},{}
-    for _,obj in ipairs(objects) do
+    local dir=directions[selected]
+    local h,root=info(me)
+    if not root or h.Health<=0 then return end
+    local candidate
+    for _,obj in ipairs(pg:GetGuiObjectsAtPosition(input.Position.X,input.Position.Y)) do
+        if obj:IsDescendantOf(gui) then return end
         local cur=obj
-        while cur and cur~=pg do
-            if cur:IsA("GuiButton") and not seen[cur] and not cur:IsDescendantOf(gui)
-                and visibleInGui(cur) then
-                seen[cur]=true
-                if #names<12 then table.insert(names,cur.Name) end
-                if controlAllowed(cur) and cur.Interactable and cur.Name:upper()=="WEAVEBACK" then
-                    local candidate=cur
-                    table.insert(bindConnections,candidate.Activated:Connect(function()
-                        if not awaitBind then return end
-                        boundButton=candidate
-                        misses=0
-                        nativeUnavailable=false
-                        observeButton(candidate)
-                        awaitBind=false
-                        status.Text="Dodge button set · "..candidate.Name
-                        log("dodgeButtonBound",{name=candidate.Name})
-                        clearBindConnections()
-                    end))
-                end
-            end
-            cur=cur.Parent
-        end
+        while cur and cur~=pg and not cur:IsA("GuiButton") do cur=cur.Parent end
+        if cur and cur~=pg then candidate=cur break end
     end
-    log("bindHitTest",{buttons=names})
-    status.Text="Waiting for button activation…"
-    task.delay(1,function()
-        if awaitBind and serial==bindSerial then
-            clearBindConnections()
-            status.Text="No eligible button activated · tap dodge again"
-        end
-    end)
+    if not usable(candidate) then return end
+    local known=directionOf(candidate)
+    if known and known~=dir then status.Text="Tap the "..dir.." button" return end
+    for other,obj in pairs(buttons) do
+        if other~=dir and candidate==obj then status.Text="Already bound to "..other return end
+    end
+    local v=axis(root,dir)
+    if not v then return end
+    local origin=root.Position
+    local started=os.clock()
+    awaitBind=false
+    busy=true
+    local peak=0
+    repeat
+        Run.Heartbeat:Wait()
+        if not alive or h.RootPart~=root or h.Health<=0 then busy=false return end
+        peak=math.max(peak,flat(root.Position-origin):Dot(v))
+    until os.clock()-started>=.38
+    busy=false
+    local stamp=dir=="back" and lastWeave or actionTime
+    if peak<2 or stamp<started-.06 or (dir~="back" and recentAction=="95806400781357") then
+        status.Text="No "..dir.." weave verified · wait for cooldown and bind again"
+        return
+    end
+    if dir~="back" then sideIds[dir]=recentAction end
+    buttons[dir]=candidate
+    lastWeave=stamp
+    misses[dir]=0
+    status.Text=dir.." bound · "..candidate.Name
+    log("dodgeButtonBound",{direction=dir,name=candidate.Name,id=sideIds[dir]})
 end)
 on(reopen.Activated,function() panel.Visible=true reopen.Visible=false end)
 on(close.Activated,function() gui:Destroy() end)
