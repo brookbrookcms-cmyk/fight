@@ -514,18 +514,69 @@ on(toggle.Activated,function()
     status.Text=enabled and monitoringText() or "Disabled · recording continues"
 end)
 on(mark.Activated,function() capture("manual") status.Text="Saving incident…" end)
+local exportFrame
 on(copy.Activated,function()
-    if pending then status.Text="Incident capture in progress." return end
-    local data=Http:JSONEncode(incidents[#incidents] or collect(15))
-    if type(setclipboard)=="function" and pcall(setclipboard,data) then
-        status.Text="Trace copied." return
+    if exportFrame then exportFrame:Destroy() end
+    local ok,data=pcall(function()
+        return Http:JSONEncode(incidents[#incidents] or collect(15))
+    end)
+    if not ok then status.Text="Export failed · "..tostring(data):sub(1,80) return end
+    exportFrame=make("Frame",gui,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),
+        Size=UDim2.fromScale(.92,.78),BackgroundColor3=dark,BorderSizePixel=0,ZIndex=20,Active=true})
+    local frame=exportFrame
+    make("UICorner",frame,{CornerRadius=UDim.new(0,10)})
+    local function exportButton(text,x,y,w,fn)
+        local btn=make("TextButton",frame,{Position=UDim2.new(x,4,y,4),Size=UDim2.new(w,-8,0,32),
+            BackgroundColor3=raised,TextColor3=white,Text=text,TextSize=12,ZIndex=22})
+        btn.Activated:Connect(fn)
+        return btn
     end
-    local box=make("TextBox",gui,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),
-        Size=UDim2.fromScale(.85,.7),BackgroundColor3=dark,TextColor3=white,Text=data,
-        MultiLine=true,TextWrapped=true,ClearTextOnFocus=false,ZIndex=10})
-    local dismiss=make("TextButton",box,{Position=UDim2.new(1,-65,0,0),Size=UDim2.fromOffset(65,28),
-        Text="Close",ZIndex=11})
-    dismiss.Activated:Connect(function() box:Destroy() end)
+    local box=make("TextBox",frame,{Position=UDim2.new(.02,0,0,42),Size=UDim2.new(.96,0,1,-88),
+        BackgroundColor3=raised,TextColor3=white,TextSize=14,Font=Enum.Font.Code,
+        TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Top,
+        MultiLine=true,TextWrapped=true,ClearTextOnFocus=false,TextEditable=true,Text="",ZIndex=21})
+    local pageSize=1600
+    local offsets={}
+    for byte in utf8.codes(data) do table.insert(offsets,byte) end
+    table.insert(offsets,#data+1)
+    local pages=math.max(1,math.ceil((#offsets-1)/pageSize))
+    local page=1
+    local pageLabel=make("TextLabel",frame,{Position=UDim2.new(.28,0,1,-40),Size=UDim2.new(.44,0,0,32),
+        BackgroundTransparency=1,TextColor3=white,TextSize=12,ZIndex=22})
+    local function showPage()
+        local first=(page-1)*pageSize+1
+        local after=math.min(page*pageSize+1,#offsets)
+        box.Text=data:sub(offsets[first],offsets[after]-1)
+        pageLabel.Text=tostring(page).." / "..tostring(pages)
+    end
+    local function selectPage()
+        box:CaptureFocus()
+        task.defer(function()
+            if box.Parent then
+                box.CursorPosition=#box.Text+1
+                box.SelectionStart=1
+            end
+        end)
+    end
+    exportButton("Copy all",0,0,.27,function()
+        local copied=false
+        if type(setclipboard)=="function" then copied=pcall(setclipboard,data) end
+        pageLabel.Text=copied and "Clipboard requested" or "Select text manually"
+        if not copied then selectPage() end
+    end)
+    exportButton("Select",.27,0,.24,selectPage)
+    exportButton("Close",.75,0,.25,function()
+        frame:Destroy()
+        exportFrame=nil
+    end)
+    local prev=make("TextButton",frame,{Position=UDim2.new(.02,0,1,-40),Size=UDim2.new(.23,0,0,32),
+        BackgroundColor3=raised,TextColor3=white,Text="Previous",TextSize=12,ZIndex=22})
+    local nextBtn=make("TextButton",frame,{Position=UDim2.new(.75,0,1,-40),Size=UDim2.new(.23,0,0,32),
+        BackgroundColor3=raised,TextColor3=white,Text="Next",TextSize=12,ZIndex=22})
+    prev.Activated:Connect(function() page=math.max(1,page-1) showPage() end)
+    nextBtn.Activated:Connect(function() page=math.min(pages,page+1) showPage() end)
+    showPage()
+    status.Text="Export open · select text or copy all"
 end)
 on(bind.Activated,function()
     if not UIS.TouchEnabled then status.Text="Touch binding is for mobile." return end
