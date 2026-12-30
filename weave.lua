@@ -603,39 +603,66 @@ on(testButton.Activated,function()
     end
 end)
 local exportFrame
+local function shortTrace(trace)
+    local out={}
+    local important={
+        cue=true,candidate=true,threat=true,damage=true,correlation=true,
+        dodgeAlert=true,dodgeFailed=true,dodgeSkipped=true,dodgeAttempt=true,
+        touchDodgeAttempt=true,dodgeButtonBound=true,dodgeButtonInput=true,
+        dodgeButtonEvent=true,bindHitTest=true,boundAction=true,
+        signalTestStarted=true,signalTestResult=true,signalSelected=true,marker=true
+    }
+    for _,event in ipairs(trace.events or {}) do
+        if important[event.kind] then
+            table.insert(out,event)
+            if #out>24 then table.remove(out,1) end
+        end
+    end
+    return {version=trace.version,reason=trace.reason,window=trace.window,events=out}
+end
 on(copy.Activated,function()
     if exportFrame then exportFrame:Destroy() end
-    local ok,data=pcall(function()
-        return Http:JSONEncode(incidents[#incidents] or collect(15))
+    local trace=incidents[#incidents] or collect(8)
+    local ok,short,full=pcall(function()
+        return Http:JSONEncode(shortTrace(trace)),Http:JSONEncode(trace)
     end)
-    if not ok then status.Text="Export failed · "..tostring(data):sub(1,80) return end
+    if not ok then status.Text="Export failed · "..tostring(short):sub(1,80) return end
     exportFrame=make("Frame",gui,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),
-        Size=UDim2.fromScale(.92,.78),BackgroundColor3=dark,BorderSizePixel=0,ZIndex=20,Active=true})
+        Size=UDim2.fromScale(.94,.84),BackgroundColor3=dark,BorderSizePixel=0,ZIndex=20,Active=true})
     local frame=exportFrame
     make("UICorner",frame,{CornerRadius=UDim.new(0,10)})
     local function exportButton(text,x,y,w,fn)
-        local btn=make("TextButton",frame,{Position=UDim2.new(x,4,y,4),Size=UDim2.new(w,-8,0,32),
+        local btn=make("TextButton",frame,{Position=UDim2.new(x,3,y,3),Size=UDim2.new(w,-6,0,32),
             BackgroundColor3=raised,TextColor3=white,Text=text,TextSize=12,ZIndex=22})
         btn.Activated:Connect(fn)
         return btn
     end
-    local box=make("TextBox",frame,{Position=UDim2.new(.02,0,0,42),Size=UDim2.new(.96,0,1,-88),
+    local hint=make("TextLabel",frame,{Position=UDim2.new(.02,0,0,40),Size=UDim2.new(.96,0,0,38),
+        BackgroundTransparency=1,TextColor3=white,TextSize=12,TextWrapped=true,
+        Text="Hold text to select and copy. Short mode includes key events.",ZIndex=21})
+    local box=make("TextBox",frame,{Position=UDim2.new(.02,0,0,80),Size=UDim2.new(.96,0,1,-122),
         BackgroundColor3=raised,TextColor3=white,TextSize=14,Font=Enum.Font.Code,
         TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Top,
         MultiLine=true,TextWrapped=true,ClearTextOnFocus=false,TextEditable=true,Text="",ZIndex=21})
-    local pageSize=1600
-    local offsets={}
-    for byte in utf8.codes(data) do table.insert(offsets,byte) end
-    table.insert(offsets,#data+1)
-    local pages=math.max(1,math.ceil((#offsets-1)/pageSize))
-    local page=1
-    local pageLabel=make("TextLabel",frame,{Position=UDim2.new(.28,0,1,-40),Size=UDim2.new(.44,0,0,32),
+    local pageLabel=make("TextLabel",frame,{Position=UDim2.new(.28,0,1,-38),Size=UDim2.new(.44,0,0,32),
         BackgroundTransparency=1,TextColor3=white,TextSize=12,ZIndex=22})
+    local data,mode,page=short,"Short",1
+    local pages,offsets=1,{}
+    local modeButton
     local function showPage()
-        local first=(page-1)*pageSize+1
-        local after=math.min(page*pageSize+1,#offsets)
+        local first=(page-1)*900+1
+        local after=math.min(page*900+1,#offsets)
         box.Text=data:sub(offsets[first],offsets[after]-1)
-        pageLabel.Text=tostring(page).." / "..tostring(pages)
+        pageLabel.Text=mode.." · "..page.."/"..pages
+    end
+    local function setData(value)
+        data=value
+        offsets={}
+        for byte in utf8.codes(data) do table.insert(offsets,byte) end
+        table.insert(offsets,#data+1)
+        pages=math.max(1,math.ceil((#offsets-1)/900))
+        page=1
+        showPage()
     end
     local function selectPage()
         box:CaptureFocus()
@@ -646,25 +673,41 @@ on(copy.Activated,function()
             end
         end)
     end
-    exportButton("Copy all",0,0,.27,function()
-        local copied=false
-        if type(setclipboard)=="function" then copied=pcall(setclipboard,data) end
-        pageLabel.Text=copied and "Clipboard requested" or "Select text manually"
-        if not copied then selectPage() end
+    exportButton("Copy page",0,0,.26,function()
+        local clipboard=setclipboard or toclipboard or set_clipboard
+        local requested=false
+        if type(clipboard)=="function" then requested=pcall(clipboard,box.Text) end
+        if requested then
+            hint.Text="Clipboard requested. If empty, hold the text and copy."
+        else
+            hint.Text="Clipboard unavailable. Hold the text and copy."
+            selectPage()
+        end
     end)
-    exportButton("Select",.27,0,.24,selectPage)
-    exportButton("Close",.75,0,.25,function()
+    exportButton("Select",.26,0,.23,selectPage)
+    modeButton=exportButton("Full",.49,0,.24,function()
+        if mode=="Short" then
+            mode="Full"
+            modeButton.Text="Short"
+            setData(full)
+        else
+            mode="Short"
+            modeButton.Text="Full"
+            setData(short)
+        end
+    end)
+    exportButton("Close",.73,0,.27,function()
         frame:Destroy()
         exportFrame=nil
     end)
-    local prev=make("TextButton",frame,{Position=UDim2.new(.02,0,1,-40),Size=UDim2.new(.23,0,0,32),
+    local prev=make("TextButton",frame,{Position=UDim2.new(.02,0,1,-38),Size=UDim2.new(.23,0,0,32),
         BackgroundColor3=raised,TextColor3=white,Text="Previous",TextSize=12,ZIndex=22})
-    local nextBtn=make("TextButton",frame,{Position=UDim2.new(.75,0,1,-40),Size=UDim2.new(.23,0,0,32),
+    local nextBtn=make("TextButton",frame,{Position=UDim2.new(.75,0,1,-38),Size=UDim2.new(.23,0,0,32),
         BackgroundColor3=raised,TextColor3=white,Text="Next",TextSize=12,ZIndex=22})
     prev.Activated:Connect(function() page=math.max(1,page-1) showPage() end)
     nextBtn.Activated:Connect(function() page=math.min(pages,page+1) showPage() end)
-    showPage()
-    status.Text="Export open · select text or copy all"
+    setData(short)
+    status.Text="Trace export open"
 end)
 on(bind.Activated,function()
     if not UIS.TouchEnabled then status.Text="Touch binding is for mobile." return end
