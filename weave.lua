@@ -132,6 +132,11 @@ local function refresh()
     if ok and type(actions)=="table" then
         for name,entry in pairs(actions) do
             local n=string.lower(tostring(name))
+            if n:find("dodge",1,true) or n:find("evade",1,true) or n:find("weave",1,true) then
+                local inputs={}
+                for _,k in ipairs(entry.inputTypes or {}) do table.insert(inputs,tostring(k)) end
+                log("boundAction",{name=tostring(name),inputs=inputs})
+            end
             if n:find("dodge",1,true) or n:find("evade",1,true) then
                 for _,k in ipairs(entry.inputTypes or {}) do
                     if typeof(k)=="EnumItem" and k.EnumType==Enum.KeyCode and vk[k.Name] then
@@ -195,6 +200,14 @@ local function observeButton(obj)
             log("dodgeButtonEvent",{button=obj.Name,signal=eventName})
         end))
     end
+    for _,name in ipairs({"InputBegan","InputEnded"}) do
+        local eventName=name
+        table.insert(buttonObservers,obj[eventName]:Connect(function(input)
+            if input.UserInputType==Enum.UserInputType.Touch then
+                log("dodgeButtonInput",{button=obj.Name,signal=eventName})
+            end
+        end))
+    end
 end
 local function findTouchControls(direction)
     if boundButton and boundButton.Parent and visibleInGui(boundButton) and controlAllowed(boundButton) then
@@ -233,6 +246,30 @@ local function mobileInput(choice,humanoid)
     firesignal(button[signalName])
     status.Text=directional and ("Native button sent · "..choice.name)
         or "Native dodge sent · game chooses direction"
+end
+local alertStroke,alertSerial=nil,0
+local function clearAlert()
+    alertSerial=alertSerial+1
+    if alertStroke then alertStroke:Destroy() alertStroke=nil end
+end
+local function mobileAlert(choice)
+    clearAlert()
+    local directional,generic=findTouchControls(choice and choice.name or "back")
+    local target=directional or generic
+    if target then
+        alertStroke=Instance.new("UIStroke")
+        alertStroke.Name="WeaveAlert"
+        alertStroke.Color=Color3.fromRGB(255,184,72)
+        alertStroke.Thickness=3
+        alertStroke.Parent=target
+    end
+    local serial=alertSerial
+    task.delay(.4,function()
+        if serial==alertSerial then clearAlert() end
+    end)
+    local direction=choice and choice.name or "unknown"
+    log("dodgeAlert",{suggested=direction,button=target and target.Name or "none"})
+    status.Text="Dodge now · suggested "..direction.." · tap game button"
 end
 local lastDodge,lastChoice=-math.huge,nil
 local function choose(mine,attacker)
@@ -283,18 +320,18 @@ local function dodge(attacker)
     local h,mine=info(me)
     if not h or h.Health<=0 or h.Sit or not attacker.Parent then return end
     local choice=choose(mine,attacker)
-    if not choice then
+    if not choice and not UIS.TouchEnabled then
         log("dodgeSkipped",{reason="No clear supported path"})
         status.Text="Dodge skipped · no clear path"
         return
     end
     busy=true
-    lastDodge,lastChoice=os.clock(),choice.name
+    lastDodge,lastChoice=os.clock(),choice and choice.name or nil
     task.spawn(function()
         local ok,err=pcall(function()
             if not alive or not enabled then return end
             if UIS.TouchEnabled then
-                mobileInput(choice,h)
+                mobileAlert(choice)
                 return
             end
             for _,k in ipairs({choice.key,key}) do
@@ -524,7 +561,7 @@ on(UIS:GetPropertyChangedSignal("TouchEnabled"),function()
 end)
 local function monitoringText()
     if UIS.TouchEnabled then
-        return type(firesignal)=="function" and "Touch monitoring · native button activation" or "Touch monitoring · button activation unavailable"
+        return "Touch alerts · tap the game dodge button"
     end
     return "Monitoring · "..key.Name.." ("..source..")"
 end
@@ -693,6 +730,7 @@ cameraChanged()
 on(gui.Destroying,function()
     alive,enabled=false,false
     release()
+    clearAlert()
     for _,c in ipairs(buttonObservers) do c:Disconnect() end
     for p in pairs(watched) do clear(p) end
     if cameraConn then cameraConn:Disconnect() end
