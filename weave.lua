@@ -295,10 +295,17 @@ local function choose(mine,attacker)
     local best,score=nil,-math.huge
     for _,o in ipairs(options) do
         if UIS.TouchEnabled or (o.key~=key and not UIS:IsKeyDown(o.op)) then
-            local wall=workspace:Raycast(origin,o.v*4.5,params)
-            local head=workspace:Raycast(origin+Vector3.new(0,1.5,0),o.v*4.5,params)
-            local dest=origin+o.v*4
-            local ground=workspace:Raycast(dest+Vector3.new(0,2,0),Vector3.new(0,-5.5,0),params)
+            local wall=workspace:Raycast(origin,o.v*6.5,params)
+            local head=workspace:Raycast(origin+Vector3.new(0,1.5,0),o.v*6.5,params)
+            local dest=origin+o.v*6
+            local ground=true
+            for _,distance in ipairs({2,4,6}) do
+                local probe=origin+o.v*distance+Vector3.new(0,2,0)
+                if not workspace:Raycast(probe,Vector3.new(0,-5.5,0),params) then
+                    ground=false
+                    break
+                end
+            end
             if not wall and not head and ground then
                 local value=(away+o.v*4).Magnitude-away.Magnitude
                 value=value+math.abs(o.v:Dot(flat(attacker.CFrame.RightVector)))*.7
@@ -334,7 +341,7 @@ local function startPulse(choice,h,root)
     pulseSerial=pulseSerial+1
     local serial=pulseSerial
     local origin=root.Position
-    local untilTime=os.clock()+.16
+    local untilTime=os.clock()+.34
     pulse={humanoid=h}
     Run:BindToRenderStep(renderName,Enum.RenderPriority.Input.Value+1,function()
         if not alive or not enabled or h.Health<=0 or not root.Parent or os.clock()>=untilTime then
@@ -346,7 +353,7 @@ local function startPulse(choice,h,root)
         end
         h:Move(choice.v,false)
     end)
-    log("moveDodge",{direction=choice.name,duration=.16})
+    log("moveDodge",{direction=choice.name,duration=.34})
 end
 local function dodge(attacker)
     if not enabled or busy or UIS:GetFocusedTextBox() or os.clock()-lastDodge<.5 then return false end
