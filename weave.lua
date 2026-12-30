@@ -191,11 +191,17 @@ local function controlAllowed(obj)
     end
     return cur==pg
 end
-local buttons,misses,sideIds={},{},{right="115529425179249"}
+local buttons,misses={},{}
+local weaveIds={left="71419197088008",right="115529425179249",back="95806400781357"}
+local weaveTimes,byId={},{}
+for dir,id in pairs(weaveIds) do
+    byId[id]=dir
+    weaveTimes[dir]=-math.huge
+end
 local directions={"back","left","right"}
 local selected,awaitBind=1,false
 local lastWeave=-math.huge
-local recentAction,actionTime=nil,-math.huge
+
 local function directionOf(obj)
     local name=obj.Name:lower():gsub("[^a-z]","")
     for _,dir in ipairs(directions) do
@@ -309,16 +315,12 @@ local function mobileInput(choice,h,cue)
         travel=math.max(travel,flat(root.Position-origin):Dot(vector))
     until os.clock()-started>=.42
     local event=buttonActivity>before
-    local stamp=dir=="back" and lastWeave or actionTime
-    local animation=stamp>=started and (dir=="back" or
-        (recentAction~="95806400781357" and (not sideIds[dir] or recentAction==sideIds[dir])))
+    local stamp=weaveTimes[dir]
+    local animation=stamp>=started
     local confirmed=animation and travel>=2 and (dir=="back" or event)
-    if confirmed and dir~="back" then
-        lastWeave=stamp
-    end
     log("nativeDodgeCheck",{id=cue and cue.id,direction=dir,
         cueToWeaveMs=cue and animation and math.round((stamp-cue.t)*1000) or nil,
-        button=target.Name,buttonEvent=event,animation=animation,weaveId=animation and (dir=="back" and "95806400781357" or recentAction) or nil,
+        button=target.Name,buttonEvent=event,animation=animation,weaveId=animation and weaveIds[dir] or nil,
         studs=math.round(travel*100)/100,confirmed=confirmed})
     return confirmed
 end
@@ -548,8 +550,10 @@ local function watch(p,c)
                     pos=root and vec(root.Position) or nil})
             end
             if p==me then
-                if id and (id=="95806400781357" or id==sideIds.left or id==sideIds.right) then lastWeave=os.clock() end
-                if id and track.Priority.Name:match("^Action") then recentAction,actionTime=id,os.clock() end
+                if byId[id] then
+                    lastWeave=os.clock()
+                    weaveTimes[byId[id]]=lastWeave
+                end
                 if id and (track.Priority.Name=="Movement" or track.Priority.Name=="Idle") then
                     locomotion[id]=true
                 end
@@ -561,7 +565,7 @@ local function watch(p,c)
             local priority=track.Priority.Name
             local action=priority=="Action" or priority=="Action2" or priority=="Action3" or priority=="Action4"
             if not action then return end
-            if id==sideIds.left or id==sideIds.right or id=="95806400781357" or id=="71419197088008" then return end
+            if byId[id] then return end
             cues[p]={id=id,t=os.clock(),root=root,character=c,track=track,action=action,priority=priority,
                 logged=false,used=false}
             log("cue",{actor=actor(p),id=id,priority=priority,distance=d})
@@ -919,18 +923,16 @@ on(UIS.InputBegan,function(input)
         peak=math.max(peak,flat(root.Position-origin):Dot(v))
     until os.clock()-started>=.38
     busy=false
-    local stamp=dir=="back" and lastWeave or actionTime
-    if peak<2 or stamp<started-.06 or (dir~="back" and recentAction=="95806400781357") then
-        saveDirection(dir,"bindFailed",{name=candidate.Name,studs=math.round(peak*100)/100,id=stamp>=started-.06 and recentAction or nil})
+    local stamp=weaveTimes[dir]
+    if peak<2 or stamp<started-.06 then
+        saveDirection(dir,"bindFailed",{name=candidate.Name,studs=math.round(peak*100)/100,id=stamp>=started-.06 and weaveIds[dir] or nil})
         status.Text="No "..dir.." weave verified · wait for cooldown and bind again"
         return
     end
-    if dir~="back" then sideIds[dir]=recentAction end
     buttons[dir]=candidate
-    lastWeave=stamp
     misses[dir]=0
     status.Text=dir.." bound · "..candidate.Name
-    saveDirection(dir,"dodgeButtonBound",{name=candidate.Name,id=sideIds[dir],studs=math.round(peak*100)/100})
+    saveDirection(dir,"dodgeButtonBound",{name=candidate.Name,id=weaveIds[dir],studs=math.round(peak*100)/100})
 end)
 on(reopen.Activated,function() panel.Visible=true reopen.Visible=false end)
 on(close.Activated,function() gui:Destroy() end)
