@@ -185,6 +185,17 @@ local function controlAllowed(obj)
     return cur==pg
 end
 local boundButton,awaitBind=nil,false
+local buttonObservers={}
+local function observeButton(obj)
+    for _,c in ipairs(buttonObservers) do c:Disconnect() end
+    table.clear(buttonObservers)
+    for _,name in ipairs({"Activated","MouseButton1Click","MouseButton1Down"}) do
+        local eventName=name
+        table.insert(buttonObservers,obj[eventName]:Connect(function()
+            log("dodgeButtonEvent",{button=obj.Name,signal=eventName})
+        end))
+    end
+end
 local function findTouchControls(direction)
     if boundButton and boundButton.Parent and visibleInGui(boundButton) and controlAllowed(boundButton) then
         return nil,boundButton
@@ -532,9 +543,11 @@ on(mark.Activated,function() capture("manual") status.Text="Saving incident…" 
 on(signalButton.Activated,function()
     signalIndex=signalIndex%#signalModes+1
     signalButton.Text="Signal: "..signalModes[signalIndex]
+    log("signalSelected",{signal=signalModes[signalIndex]})
     status.Text="Selected "..signalModes[signalIndex].." · use Test dodge"
 end)
 on(testButton.Activated,function()
+    log("signalTestStarted",{signal=signalModes[signalIndex],button=boundButton and boundButton.Name or "none"})
     if not UIS.TouchEnabled then status.Text="Signal test is for mobile." return end
     if not boundButton or not boundButton.Parent or not controlAllowed(boundButton) then
         status.Text="Set the actual dodge button first."
@@ -543,6 +556,8 @@ on(testButton.Activated,function()
     local h=info(me)
     if not h or h.Health<=0 then status.Text="Wait until your character respawns." return end
     local ok,err=pcall(function() mobileInput({name="back"},h) end)
+    log("signalTestResult",{ok=ok,error=not ok and tostring(err) or nil})
+    capture("signal test")
     if ok then
         status.Text="Test sent · "..signalModes[signalIndex].." · check for dodge"
     else
@@ -645,6 +660,7 @@ on(UIS.InputBegan,function(input)
                     table.insert(bindConnections,candidate.Activated:Connect(function()
                         if not awaitBind then return end
                         boundButton=candidate
+                        observeButton(candidate)
                         awaitBind=false
                         status.Text="Dodge button set · "..candidate.Name
                         log("dodgeButtonBound",{name=candidate.Name})
@@ -677,6 +693,7 @@ cameraChanged()
 on(gui.Destroying,function()
     alive,enabled=false,false
     release()
+    for _,c in ipairs(buttonObservers) do c:Disconnect() end
     for p in pairs(watched) do clear(p) end
     if cameraConn then cameraConn:Disconnect() end
     for _,c in ipairs(bonds) do c:Disconnect() end
