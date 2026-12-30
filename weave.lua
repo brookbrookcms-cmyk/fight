@@ -46,13 +46,15 @@ local function button(t,x,y,w)
     make("UICorner",b,{CornerRadius=UDim.new(0,6)})
     return b
 end
-label("Hazel · Predictive Weave",12,6,240,30).TextSize=17
+label("Hazel · Weave",12,6,136,30).TextSize=17
+local backOnly=true
+local modeToggle=button("Auto · back only",150,6,142)
 local close=button("×",300,6,28)
 local toggle=button("Disable",12,44,150)
 local mark=button("Mark event",174,44,154)
 local copy=button("Copy trace",12,80,150)
 local bind=button("Set dodge button",174,80,154)
-local signalButton=button("Direction · back",12,116,150)
+local signalButton=button("Test / bind · back",12,116,150)
 local testButton=button("Test dodge",174,116,154)
 local status=label("Starting…",12,154,316,96)
 status.TextYAlignment=Enum.TextYAlignment.Top
@@ -273,6 +275,15 @@ local function stopNative()
     end
     return true
 end
+local function heading(obj)
+    if not obj then return nil end
+    local v=flat(obj.CFrame.LookVector)
+    if v.Magnitude>.01 then return math.atan2(v.X,v.Z) end
+end
+local function turnDelta(a,b)
+    if not a or not b then return 0 end
+    return math.deg(math.atan2(math.sin(b-a),math.cos(b-a)))
+end
 local function mobileInput(choice,h,cue)
     local dir=choice.name
     local target=buttons[dir]
@@ -297,12 +308,20 @@ local function mobileInput(choice,h,cue)
     local vector=assert(axis(root,dir),"No horizontal facing")
     local before=buttonActivity
     local started=os.clock()
+    local body,cam=heading(root),heading(workspace.CurrentCamera)
+    local bodyTurn,camTurn=0,0
+    local function sampleTurn()
+        local b,c=heading(root),heading(workspace.CurrentCamera)
+        bodyTurn=bodyTurn+turnDelta(body,b)
+        camTurn=camTurn+turnDelta(cam,c)
+        body,cam=b,c
+    end
     local touch={device=virtual,pos=pos}
     activeTouch=touch
     log("touchDodgeAttempt",{button=target.Name,direction=dir,signal="SendTouch"})
     local ok,err=pcall(function()
         virtual:SendTouch(97,Enum.UserInputState.Begin,pos)
-        task.wait(.08)
+        repeat Run.Heartbeat:Wait() sampleTurn() until os.clock()-started>=.08 or activeTouch~=touch
     end)
     if activeTouch~=touch then return false end
     local ended,why=stopNative()
@@ -312,6 +331,7 @@ local function mobileInput(choice,h,cue)
     repeat
         Run.Heartbeat:Wait()
         if not alive or h.Health<=0 or h.RootPart~=root or me.Character~=h.Parent then return false end
+        sampleTurn()
         travel=math.max(travel,flat(root.Position-origin):Dot(vector))
     until os.clock()-started>=.42
     local event=buttonActivity>before
@@ -321,6 +341,7 @@ local function mobileInput(choice,h,cue)
     log("nativeDodgeCheck",{id=cue and cue.id,direction=dir,
         cueToWeaveMs=cue and animation and math.round((stamp-cue.t)*1000) or nil,
         button=target.Name,buttonEvent=event,animation=animation,weaveId=animation and weaveIds[dir] or nil,
+        bodyTurn=math.round(bodyTurn),cameraTurn=math.round(camTurn),
         studs=math.round(travel*100)/100,confirmed=confirmed})
     return confirmed
 end
@@ -371,7 +392,7 @@ local function choose(mine,attacker,mobile)
     local away=flat(origin-attacker.Position)
     local best,score=nil,-math.huge
     for _,o in ipairs(options) do
-        if (mobile and usable(buttons[o.name])) or (not mobile and o.key~=key and not UIS:IsKeyDown(o.op)) then
+        if (not backOnly or o.name=="back") and ((mobile and usable(buttons[o.name])) or (not mobile and o.key~=key and not UIS:IsKeyDown(o.op))) then
             local wall=workspace:Raycast(origin,o.v*6.5,params)
             local head=workspace:Raycast(origin+Vector3.new(0,1.5,0),o.v*6.5,params)
             local dest=origin+o.v*4
@@ -716,10 +737,17 @@ local function monitoringText()
         scan(true)
         local ready={}
         for _,d in ipairs(directions) do if usable(buttons[d]) then table.insert(ready,d) end end
+        if backOnly then return usable(buttons.back) and "Back only · WEAVEBACK ready" or "Bind WEAVEBACK first" end
         return #ready>0 and ("Auto · "..table.concat(ready," / ")) or "Select direction and set dodge button"
     end
     return "Monitoring · "..key.Name.." ("..source..")"
 end
+on(modeToggle.Activated,function()
+    if busy then return end
+    backOnly=not backOnly
+    modeToggle.Text=backOnly and "Auto · back only" or "Auto · smart"
+    status.Text=enabled and monitoringText() or "Disabled"
+end)
 on(toggle.Activated,function()
     if not inputAllowed() then
         pauseInput("Input unavailable · recording continues.")
