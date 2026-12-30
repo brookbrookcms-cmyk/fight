@@ -68,6 +68,7 @@ end
 local start=os.clock()
 local capacity=30000
 local ring,idx,count={},0,0
+local directionReport,directionFull
 local function log(kind,data)
     if not alive then return end
     idx=idx%capacity+1
@@ -90,6 +91,7 @@ local pending=false
 local lastCapture=-math.huge
 local function capture(reason)
     log("marker",{reason=reason})
+    if reason=="manual" then directionReport=nil directionFull=nil end
     if pending or os.clock()-lastCapture<.8 then return end
     pending=true
     lastCapture=os.clock()
@@ -189,7 +191,7 @@ local function controlAllowed(obj)
     end
     return cur==pg
 end
-local buttons,misses,sideIds={},{},{}
+local buttons,misses,sideIds={},{},{right="115529425179249"}
 local directions={"back","left","right"}
 local selected,awaitBind=1,false
 local lastWeave=-math.huge
@@ -316,7 +318,7 @@ local function mobileInput(choice,h,cue)
     end
     log("nativeDodgeCheck",{id=cue and cue.id,direction=dir,
         cueToWeaveMs=cue and animation and math.round((stamp-cue.t)*1000) or nil,
-        button=target.Name,buttonEvent=event,animation=animation,
+        button=target.Name,buttonEvent=event,animation=animation,weaveId=animation and (dir=="back" and "95806400781357" or recentAction) or nil,
         studs=math.round(travel*100)/100,confirmed=confirmed})
     return confirmed
 end
@@ -737,12 +739,27 @@ on(signalButton.Activated,function()
     status.Text=usable(buttons[dir]) and (dir.." · "..buttons[dir].Name.." · Test dodge")
         or ("Tap Set dodge button, then your "..dir.." weave")
 end)
+local function saveDirection(dir,kind,data)
+    data.direction=dir
+    log(kind,data)
+    directionFull=collect(5)
+    directionFull.reason=kind
+    directionReport={version=3,window=5,reason=kind,events={}}
+    local out=directionReport.events
+    for _,e in ipairs(directionFull.events) do
+        if e.data.direction==dir and (e==directionFull.events[#directionFull.events]
+            or (kind=="signalTestResult" and e.t>=4.35 and
+                (e.kind=="touchDodgeAttempt" or e.kind=="nativeDodgeCheck"))) then
+            table.insert(out,e)
+        end
+    end
+end
 on(testButton.Activated,function()
     if not UIS.TouchEnabled or busy then return end
     local dir=directions[selected]
     scan(true)
     local h=info(me)
-    if not h or h.Health<=0 or not usable(buttons[dir]) then status.Text="Bind "..dir.." first" return end
+    if not h or h.Health<=0 or not usable(buttons[dir]) then status.Text="Bind "..dir.." first" saveDirection(dir,"signalTestResult",{ok=false,error=status.Text}) return end
     if os.clock()-math.max(lastDodge,lastWeave)<.7 then status.Text="Wait for cooldown" return end
     awaitBind=false
     busy=true
@@ -752,7 +769,7 @@ on(testButton.Activated,function()
     busy=false
     if not alive then return end
     misses[dir]=(ok and result) and 0 or 2
-    log("signalTestResult",{direction=dir,ok=ok and result==true,error=not ok and tostring(result) or nil})
+    saveDirection(dir,"signalTestResult",{button=buttons[dir] and buttons[dir].Name,ok=ok and result==true,error=not ok and tostring(result):sub(1,100) or nil})
     status.Text=not ok and tostring(result):sub(1,100) or
         (result and dir.." weave observed" or dir.." unconfirmed · rebind or retest")
     capture("signal test")
@@ -777,9 +794,9 @@ local function shortTrace(trace)
 end
 on(copy.Activated,function()
     if exportFrame then exportFrame:Destroy() end
-    local trace=pending and collect(5) or incidents[#incidents] or collect(8)
+    local trace=directionFull or (pending and collect(5)) or incidents[#incidents] or collect(8)
     local ok,short,full=pcall(function()
-        return Http:JSONEncode(shortTrace(trace)),Http:JSONEncode(trace)
+        return Http:JSONEncode(directionReport or shortTrace(trace)),Http:JSONEncode(trace)
     end)
     if not ok then status.Text="Export failed · "..tostring(short):sub(1,80) return end
     exportFrame=make("Frame",gui,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),
@@ -863,6 +880,7 @@ on(copy.Activated,function()
     nextBtn.Activated:Connect(function() page=math.min(pages,page+1) showPage() end)
     setData(short)
     status.Text="Trace export open"
+    directionReport=nil directionFull=nil
 end)
 local function clearBindConnections() awaitBind=false end
 on(bind.Activated,function()
@@ -882,9 +900,9 @@ on(UIS.InputBegan,function(input)
         while cur and cur~=pg and not cur:IsA("GuiButton") do cur=cur.Parent end
         if cur and cur~=pg then candidate=cur break end
     end
-    if not usable(candidate) then return end
+    if not usable(candidate) then saveDirection(dir,"bindFailed",{error="No usable button at tap"}) return end
     local known=directionOf(candidate)
-    if known and known~=dir then status.Text="Tap the "..dir.." button" return end
+    if known and known~=dir then status.Text="Tap the "..dir.." button" saveDirection(dir,"bindFailed",{name=candidate.Name,error=status.Text}) return end
     for other,obj in pairs(buttons) do
         if other~=dir and candidate==obj then status.Text="Already bound to "..other return end
     end
@@ -903,6 +921,7 @@ on(UIS.InputBegan,function(input)
     busy=false
     local stamp=dir=="back" and lastWeave or actionTime
     if peak<2 or stamp<started-.06 or (dir~="back" and recentAction=="95806400781357") then
+        saveDirection(dir,"bindFailed",{name=candidate.Name,studs=math.round(peak*100)/100,id=stamp>=started-.06 and recentAction or nil})
         status.Text="No "..dir.." weave verified · wait for cooldown and bind again"
         return
     end
@@ -911,7 +930,7 @@ on(UIS.InputBegan,function(input)
     lastWeave=stamp
     misses[dir]=0
     status.Text=dir.." bound · "..candidate.Name
-    log("dodgeButtonBound",{direction=dir,name=candidate.Name,id=sideIds[dir]})
+    saveDirection(dir,"dodgeButtonBound",{name=candidate.Name,id=sideIds[dir],studs=math.round(peak*100)/100})
 end)
 on(reopen.Activated,function() panel.Visible=true reopen.Visible=false end)
 on(close.Activated,function() gui:Destroy() end)
