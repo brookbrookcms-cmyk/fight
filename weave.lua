@@ -486,38 +486,78 @@ local function dodge(attacker,cue)
     return true
 end
 local recent,learned,locomotion={},{},{}
--- Estimated windows from recorded cue/damage pairs, in seconds.
--- These are observations, not guaranteed hit times.
+-- Estimated contact points in animation seconds, based on observed damage.
 local windup={
-    ["136670414055682"]=.718, ["79876180414911"]=.898,
-    ["135874630542413"]=.900
+    ["136670414055682"]=.718*1.03, ["79876180414911"]=.898*1.03,
+    ["135874630542413"]=.900*1.05, ["124604909154973"]=.517,
+    ["108809178517852"]=.301*1.05, ["129181012113087"]=.217*1.07,
+    ["75575205928877"]=.283*1.07, ["101405069282492"]=.352*1.07
 }
-local function predict(id,age,d,facing,closing,lateral,speed)
-    if speed<=0 or facing<.4 or d>11 then return false end
-    local slow=windup[id]
+local reach={["92190420950241"]=7.5,["124604909154973"]=7.5,["80985066386665"]=7.5}
+local function estimate(id)
+    local samples=learned[id]
+    if samples and #samples>=3 then
+        local sorted={}
+        for i,v in ipairs(samples) do sorted[i]=v end
+        table.sort(sorted)
+        for i=1,#sorted-2 do
+            if sorted[i+2]-sorted[i]<=.09 then return sorted[i+1] end
+        end
+    end
+    return windup[id]
+end
+local function recordHit(now)
+    -- Multiple nearby attacks make attribution ambiguous. Skip those examples.
+    local match
+    for _,r in ipairs(recent) do
+        local age=now-r.t
+        if age>=.06 and age<=1.1 and r.d<=8 and r.facing>=.70 and r.clear then
+            if match then match=nil break end
+            match=r
+        end
+    end
+    table.clear(recent)
+    if not match then return end
+    local id=match.id
+    local elapsed=now-match.t
+    local phase=elapsed*match.speed
+    if phase<.12 or phase>1.1 or (windup[id] and math.abs(phase-windup[id])>.16) then return end
+    local list=learned[id] or {}
+    learned[id]=list
+    table.insert(list,phase)
+    if #list>5 then table.remove(list,1) end
+    log("correlation",{id=id,actor=match.actor,count=#list,delayMs=math.round(elapsed*1000)})
+end
+local function predict(id,age,d,facing,closing,lateral,speed,phase,impact)
+    if speed<=0 or facing<.4 or d>13 then return false end
+    impact=impact or estimate(id)
     local horizon=.24
-    if slow then
-        local impact=slow*1.04/speed
-        if age<impact-.26 or age>=impact then return false end
-        horizon=math.min(horizon,impact-age)
+    local remaining
+    if impact then
+        remaining=(impact-(phase or age*speed))/speed
+        if remaining<=0 or remaining>.27 then return false end
+        horizon=math.min(horizon,remaining)
     elseif age>.32 then
         return false
     end
-    if d<=3.8 then return true end
-    if d<=5.5 then return facing>=.60 end
-    local range=(id=="92190420950241" and 7.5 or 6.5)
-    if facing>=.88 and d<=range and closing>=-2 then return true end
+    local range=reach[id] or 6.5
+    if d<=3.8 then return true,remaining end
+    if d<=5.5 then return facing>=.60,remaining end
+    if facing>=.88 and d<=range and closing>=-2 then return true,remaining end
     if closing<2 or facing<.76 then return false end
     local t=math.min(horizon,d*closing/(closing*closing+lateral*lateral))
     local predicted=math.sqrt((d-closing*t)^2+(lateral*t)^2)
-    return predicted<=range
+    return predicted<=range,remaining
 end
 local watched,cues={},{}
 local evaluateCues
 local lastThreat
 
 local function clear(p)
-    cues[p]=nil
+    for track,cue in pairs(cues) do
+        if p==me or cue.player==p then cues[track]=nil end
+    end
+    if p==me then table.clear(recent) lastThreat=nil end
     if watched[p] then
         for _,c in ipairs(watched[p]) do c:Disconnect() end
         watched[p]=nil
@@ -545,19 +585,7 @@ local function watch(p,c)
                     end
                     log("damage",{before=prev,after=value})
                     capture("damage")
-                    local best,score=nil,math.huge
-                    for _,r in ipairs(recent) do
-                        local age=os.clock()-r.t
-                        if age>=0 and age<=.5 then
-                            local v=age+r.d/40-r.facing*.1
-                            if v<score then best,score=r,v end
-                        end
-                    end
-                    if best then
-                        learned[best.id]=(learned[best.id] or 0)+1
-                        log("correlation",{id=best.id,count=learned[best.id]})
-                        table.clear(recent)
-                    end
+                    recordHit(stamp)
                 end
                 prev=value
             end))
@@ -587,7 +615,7 @@ local function watch(p,c)
             local action=priority=="Action" or priority=="Action2" or priority=="Action3" or priority=="Action4"
             if not action then return end
             if byId[id] then return end
-            cues[p]={id=id,t=os.clock(),root=root,character=c,track=track,action=action,priority=priority,
+            cues[track]={player=p,humanoid=h,id=id,t=os.clock(),root=root,character=c,track=track,impact=estimate(id),priority=priority,
                 logged=false,used=false}
             log("cue",{actor=actor(p),id=id,priority=priority,distance=d})
             if evaluateCues then evaluateCues() end
@@ -623,45 +651,78 @@ evaluateCues=function()
     if not h or h.Health<=0 or h.Sit then return end
     local now=os.clock()
     local best,bestScore=nil,-math.huge
-    for p,cue in pairs(cues) do
+    local params
+    local function clearPath(root,delta)
+        if not params then
+            params=RaycastParams.new()
+            params.FilterType=Enum.RaycastFilterType.Exclude
+            local exclude={}
+            for _,p in ipairs(Players:GetPlayers()) do
+                if p.Character then table.insert(exclude,p.Character) end
+            end
+            params.FilterDescendantsInstances=exclude
+        end
+        return workspace:Raycast(root.Position,delta,params)==nil
+    end
+    for track,cue in pairs(cues) do
+        local p=cue.player
         local age=now-cue.t
-        if age>(windup[cue.id] and 1.5 or .32) or p.Character~=cue.character or not cue.root.Parent or not cue.track.IsPlaying then
-            cues[p]=nil
-        elseif not cue.used and now>=(cue.retryAt or 0) and now>=math.max(lastDodge,lastWeave)+.7 then
-            local root=cue.root
+        local root=cue.root
+        if cue.used or age>(cue.impact and 2 or .32) or p.Character~=cue.character
+            or not root.Parent or cue.humanoid.Health<=0 or not track.IsPlaying then
+            cues[track]=nil
+        elseif now>=(cue.retryAt or 0) and track.Speed>0 then
             local delta=mine.Position-root.Position
-            local d=delta.Magnitude
-            if d>.01 and d<=11 and math.abs(delta.Y)<=7 then
-                local facing=root.CFrame.LookVector:Dot(delta.Unit)
-                local relative=root.AssemblyLinearVelocity-mine.AssemblyLinearVelocity
-                local closing=relative:Dot(delta.Unit)
-                local lateral=(relative-delta.Unit*closing).Magnitude
-                if facing>=.4 then
-                    if not cue.logged then
-                        cue.logged=true
-                        table.insert(recent,{id=cue.id,t=cue.t,d=d,facing=facing})
-                        if #recent>100 then table.remove(recent,1) end
-                        log("candidate",{actor=actor(p),id=cue.id,distance=d,facing=facing,priority=cue.priority})
+            local offset=flat(delta)
+            local d=offset.Magnitude
+            if d>.01 and d<=13 and math.abs(delta.Y)<=6 then
+                local facing=root.CFrame.LookVector:Dot(offset.Unit)
+                local relative=flat(root.AssemblyLinearVelocity-mine.AssemblyLinearVelocity)
+                local closing=relative:Dot(offset.Unit)
+                local lateral=(relative-offset.Unit*closing).Magnitude
+                if cue.prev and now-cue.prev>=.035 then
+                    local measured=(cue.distance-d)/(now-cue.prev)
+                    if math.abs(closing)<1 and measured>2 and measured<=35 then
+                        closing=measured
                     end
-                    local ready=predict(cue.id,age,d,facing,closing,lateral,cue.track.Speed)
+                    cue.prev,cue.distance=now,d
+                elseif not cue.prev then
+                    cue.prev,cue.distance=now,d
+                end
+                if facing>=.4 then
+                    local phase=track.TimePosition
+                    if phase<=0 then phase=age*track.Speed end
+                    local ready,eta=predict(cue.id,age,d,facing,closing,lateral,track.Speed,phase,cue.impact)
+                    local open
+                    if not cue.logged and d<=8 and facing>=.7 then
+                        open=clearPath(root,delta)
+                        if open then
+                            cue.logged=true
+                            table.insert(recent,{id=cue.id,t=cue.t,d=d,facing=facing,clear=true,
+                                actor=actor(p),speed=track.Speed})
+                            if #recent>64 then table.remove(recent,1) end
+                            log("candidate",{actor=actor(p),id=cue.id,distance=d,facing=facing,priority=cue.priority})
+                        end
+                    end
                     if ready then
-                        local score=facing*2-d/8.5+math.min(4,math.max(0,closing))*.15
-                        local params=RaycastParams.new()
-                        params.FilterType=Enum.RaycastFilterType.Exclude
-                        params.FilterDescendantsInstances={me.Character,cue.character}
-                        if score>bestScore then
-                            -- Other avatars should not be mistaken for a wall.
-                            local excluded={me.Character,cue.character}
-                            for _,other in ipairs(Players:GetPlayers()) do
-                                if other.Character then table.insert(excluded,other.Character) end
+                        local cooldown=.7-(now-math.max(lastDodge,lastWeave))
+                        if cooldown>0 then
+                            if not cue.cooldown then
+                                cue.cooldown=true
+                                log("cooldown",{id=cue.id,remainingMs=math.round(cooldown*1000)})
                             end
-                            params.FilterDescendantsInstances=excluded
-                            local obstruction=workspace:Raycast(root.Position,delta,params)
-                            if not obstruction then
-                                best,bestScore=cue,score
-                            elseif not cue.blockLogged then
-                                cue.blockLogged=true
-                                log("cueBlocked",{id=cue.id,part=obstruction.Instance.Name})
+                        else
+                            local urgency=eta or math.min(.24,math.max(0,d-3.8)/math.max(1,closing))
+                            local score=2*facing-d/9-urgency*5+(cue.impact and .35 or 0)
+                            if score>bestScore then
+                                if open==nil then open=clearPath(root,delta) end
+                                if open then
+                                    cue.eta=eta
+                                    best,bestScore=cue,score
+                                elseif not cue.blockLogged then
+                                    cue.blockLogged=true
+                                    log("cueBlocked",{id=cue.id,actor=actor(p)})
+                                end
                             end
                         end
                     end
@@ -676,7 +737,7 @@ evaluateCues=function()
         if dodge(best.root,best) then
             best.used=true
             lastThreat={id=best.id,actor=name,start=best.t,sent=now}
-            log("threat",{id=best.id,actor=name,cueToDecisionMs=ms,priority=best.priority})
+            log("threat",{id=best.id,actor=name,cueToDecisionMs=ms,estimatedLeadMs=best.eta and math.round(best.eta*1000) or nil,priority=best.priority})
         else
             best.retryAt=now+.06
         end
@@ -810,7 +871,7 @@ local exportFrame
 local function shortTrace(trace)
     local out={}
     local important={
-        timing=true,cue=true,candidate=true,threat=true,damage=true,correlation=true,
+        cooldown=true,cueBlocked=true,timing=true,cue=true,candidate=true,threat=true,damage=true,correlation=true,
         moveDodge=true,moveResult=true,dodgeAlert=true,dodgeFailed=true,dodgeSkipped=true,dodgeAttempt=true,
         nativeKeyCheck=true,nativeDodgeCheck=true,touchDodgeAttempt=true,dodgeButtonBound=true,dodgeButtonInput=true,
         dodgeButtonEvent=true,bindHitTest=true,boundAction=true,
