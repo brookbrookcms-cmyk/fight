@@ -1799,7 +1799,7 @@ gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.DisplayOrder = 40
 gui.Parent = playerGui
 
-local CW, CH = 780, 520
+local CW, CH = 640, 356
 local HEAD = 128
 
 local motion = true
@@ -1890,25 +1890,20 @@ local function headChip(glyph, x, size)
     end)
     return b, g
 end
-local findChip = headChip("/", -112, 11)
 local tintChip = headChip("◐", -78)
 local hideChip = headChip("—", -44, 11)
 
 -- tabs: one pill bar, a lit pill slides under the chosen page
 local navOrder = {
-    {name = "Combat",   note = "Weave, counters and finishers"},
-    {name = "Movement", note = "Traversal and speed"},
-    {name = "Parkour",  note = "Rooftops and vaults"},
-    {name = "Farming",  note = "Loops and payouts"},
-    {name = "Visuals",  note = "ESP, chams and overlays"},
-    {name = "Settings", note = "Interface and session"},
+    {name = "Combat", note = "Auto dodge"},
+    {name = "Window", note = "Interface and session"},
 }
 local barX, barY, barW, barH = 20, 64, CW - 40, 38
 local bar = pane(shell, barX, barY, barW, barH, T.void, 0.45)
 bar.ZIndex = 10
 round(bar, 5)
 ring(bar, T.hair, 0.2)
-local tabW = (barW - 8) / #navOrder
+local tabW = 132
 local tick = pane(bar, 4, 4, tabW, barH - 8, T.raised, 0.2)
 tick.ZIndex = 11
 round(tick, 4)
@@ -1937,20 +1932,6 @@ local hintLabel = write(shell, "rightshift hides  ·  drag the top to move  ·  
     Enum.TextXAlignment.Center)
 hintLabel.ZIndex = 12
 
-local findWrap = pane(shell, 20, HEAD + 2, CW - 40, 0, T.panel)
-findWrap.ZIndex = 30
-findWrap.ClipsDescendants = true
-round(findWrap, 4)
-local findRing = ring(findWrap, T.hair, 0.2)
-local findField = make("TextBox", findWrap, {
-    Position = UDim2.fromOffset(16, 0), Size = UDim2.new(1, -32, 1, 0),
-    BackgroundTransparency = 1, BorderSizePixel = 0, Text = "",
-    PlaceholderText = "search sections", ClearTextOnFocus = false,
-    TextSize = 12, TextColor3 = T.text, PlaceholderColor3 = T.faint,
-    TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 31,
-})
-applyFont(findField, "ui")
-
 -- ---------------------------------------------------------------- stage
 local stageTop = HEAD + 4
 local stageH = CH - stageTop - 30
@@ -1958,8 +1939,7 @@ local stage = pane(shell, 0, stageTop, CW, stageH, T.void, 1)
 stage.ZIndex = 10
 stage.ClipsDescendants = true
 
-local gutter = 14
-local colWidth = math.floor((CW - 40 - gutter) / 2)
+local colWidth = CW - 40
 
 local pages = {}
 local function newPage(name)
@@ -1967,9 +1947,9 @@ local function newPage(name)
     holder.ZIndex = 11
     holder.Visible = false
     local columns = {}
-    for i = 1, 2 do
+    for i = 1, 1 do
         local sf = make("ScrollingFrame", holder, {
-            Position = UDim2.fromOffset(20 + (i - 1) * (colWidth + gutter), 6),
+            Position = UDim2.fromOffset(20, 6),
             Size = UDim2.new(0, colWidth + 6, 1, -6),
             BackgroundTransparency = 1, BorderSizePixel = 0,
             CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
@@ -1987,6 +1967,7 @@ end
 
 -- ---------------------------------------------------------------- group
 local function newGroup(page, column, title)
+    column = 1
     page.tally[column] = page.tally[column] + 1
     local card = pane(page.columns[column], 0, 0, colWidth, 0, T.panel)
     card.Size = UDim2.new(1, 0, 0, 0)
@@ -2203,16 +2184,16 @@ end
 
 -- the feature itself: one switch, on or off, no pop-ups over the game
 local function addToggle(group, note, default, callback)
-    local line = newLine(group, 86)
+    local line = newLine(group, 98)
     local blurb = make("TextLabel", line, {
         Position = UDim2.fromOffset(14, 6), Size = UDim2.fromOffset(colWidth - 28, 28),
-        BackgroundTransparency = 1, Text = note, TextSize = 10, TextColor3 = T.faint,
+        BackgroundTransparency = 1, Text = note, TextSize = 11, TextColor3 = T.faint,
         TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 15,
     })
     applyFont(blurb, "mono")
 
-    local segW, segH, segY = 146, 32, 40
+    local segW, segH, segY = 176, 38, 44
     local seg = pane(line, 14, segY, segW, segH, T.void, 0.3)
     seg.ZIndex = 15
     round(seg, 7)
@@ -2227,13 +2208,13 @@ local function addToggle(group, note, default, callback)
     onBtn.ZIndex = 18
     local offBtn = press(seg, segW / 2, 0, segW / 2, segH)
     offBtn.ZIndex = 18
-    local onText = write(seg, "ON", 0, 0, segW / 2, segH, 11, T.ink, "monoMid", Enum.TextXAlignment.Center)
+    local onText = write(seg, "ON", 0, 0, segW / 2, segH, 12, T.ink, "monoMid", Enum.TextXAlignment.Center)
     onText.ZIndex = 17
-    local offText = write(seg, "OFF", segW / 2, 0, segW / 2, segH, 11, T.faint, "monoMid",
+    local offText = write(seg, "OFF", segW / 2, 0, segW / 2, segH, 12, T.faint, "monoMid",
         Enum.TextXAlignment.Center)
     offText.ZIndex = 17
-    local statePip = dot(line, colWidth - 92, segY + segH / 2, 7, T.accent, 0, 15)
-    local stateWord = write(line, "running", colWidth - 82, segY, 80, segH, 11, T.accent, "monoMid")
+    local statePip = dot(line, colWidth - 104, segY + segH / 2, 8, T.accent, 0, 15)
+    local stateWord = write(line, "running", colWidth - 92, segY, 90, segH, 12, T.accent, "monoMid")
     stateWord.ZIndex = 15
 
     local state = default and true or false
@@ -2367,30 +2348,6 @@ local function addChoice(group, name, options, startIndex, callback)
     return {get = function() return options[index] end}
 end
 
--- field
-local function addEntry(group, placeholder, callback)
-    local line = newLine(group, 38)
-    local wrap = pane(line, 14, 4, colWidth - 28, 28, T.raised, 0.4)
-    wrap.Size = UDim2.new(1, -28, 0, 28)
-    wrap.ZIndex = 15
-    round(wrap, 4)
-    local wrapRing = ring(wrap, T.hair, 0.1)
-    local field = make("TextBox", wrap, {
-        Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -24, 1, 0),
-        BackgroundTransparency = 1, BorderSizePixel = 0, Text = "",
-        PlaceholderText = placeholder, ClearTextOnFocus = false,
-        TextSize = 10, TextColor3 = T.text, PlaceholderColor3 = T.faint,
-        TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 16,
-    })
-    applyFont(field, "mono")
-    on(field.Focused, function() move(wrapRing, 0.14, {Color = T.accent, Transparency = 0}) end)
-    on(field.FocusLost, function()
-        move(wrapRing, 0.18, {Color = T.hair, Transparency = 0.1})
-        if callback then task.spawn(callback, field.Text) end
-    end)
-    return field
-end
-
 -- note
 local function addNote(group, value)
     local line = newLine(group, 28)
@@ -2436,109 +2393,19 @@ end
 -- ---------------------------------------------------------------- pages
 local combat = newPage("Combat")
 do
-    local dodge = newGroup(combat, 1, "auto dodge")
-    addToggle(dodge, "Reads incoming swings and takes you out of the way. The only control: "
-        .. "nothing is drawn over your screen.", true, function(value)
+    local a = newGroup(combat, 1, "auto dodge")
+    addToggle(a, "Reads incoming swings and takes you out of the way. This switch is the only "
+        .. "control: nothing is drawn over your screen.", true, function(value)
         -- auto dodge goes here; value is true when it should be running
     end)
-
-    local a = newGroup(combat, 1, "auto weave")
-    addSwitch(a, "Auto weave", true)
-    addChoice(a, "Weave engine", {"hyper", "classic", "predictive", "feint lock"}, 1)
-    addSwitch(a, "Adaptive range", true)
-    addSwitch(a, "Hide menu in a fight", true)
-
-    local b = newGroup(combat, 1, "exclusions")
-    addSwitch(b, "Gang members", false)
-    addSwitch(b, "Gang allies", false)
-    addSwitch(b, "Friends", false)
-    addSwitch(b, "Pause while typing", true)
-
-    local c = newGroup(combat, 2, "heavy · m1 · grab")
-    addSwitch(c, "Auto heavy", true)
-    addChoice(c, "Heavy mode", {"combo hold", "instant", "on stun", "counter only"}, 1)
-    addSwitch(c, "Auto M1 combo", true)
-    addChoice(c, "Combo pattern", {"3x m1 > heavy", "4x m1 > grab", "m1 spam", "alternating"}, 1)
-    addSwitch(c, "Auto grab", true)
-    addSwitch(c, "Auto finisher", true)
-    addDial(c, "Finisher range", 0, 40, 20, " st", 1)
-
-    local d = newGroup(combat, 2, "target")
-    addEntry(d, "username / display name")
-    addNote(d, "blank = nearest player")
+    addNote(a, "hazel does one thing, and does it properly.")
 end
 
-local movement = newPage("Movement")
+local window = newPage("Window")
 do
-    local a = newGroup(movement, 1, "speed")
-    addSwitch(a, "Speed override", false)
-    addDial(a, "Walk speed", 8, 60, 16, "", 0)
-    addDial(a, "Jump power", 20, 200, 50, "", 0)
-    addSwitch(a, "Smooth ramp", true)
-
-    local b = newGroup(movement, 2, "behaviour")
-    addChoice(b, "Profile", {"gentle", "balanced", "aggressive"}, 2)
-    addSwitch(b, "Auto slide cancel", true)
-    addSwitch(b, "Twist on landing", false)
-    addNote(b, "gentler profiles read more like a person")
-    addAction(b, "restore defaults")
-end
-
-local parkour = newPage("Parkour")
-do
-    local a = newGroup(parkour, 1, "rooftops")
-    addSwitch(a, "Auto vault", true)
-    addSwitch(a, "Ledge grab assist", true)
-    addDial(a, "Grab reach", 0, 12, 5, " st", 1)
-    addSwitch(a, "Auto wall run", false)
-    addChoice(a, "Landing", {"roll", "absorb", "none"}, 1)
-
-    local b = newGroup(parkour, 2, "routing")
-    addSwitch(b, "Show route line", true)
-    addChoice(b, "Route style", {"rooftop", "street", "mixed"}, 1)
-    addDial(b, "Look ahead", 10, 200, 70, " st", 0)
-    addSwitch(b, "Avoid crowds", true)
-    addNote(b, "traces a path across the skyline and holds it")
-end
-
-local farming = newPage("Farming")
-do
-    local a = newGroup(farming, 1, "loop")
-    addSwitch(a, "Enable loop", false)
-    addChoice(a, "Priority", {"closest", "lowest health", "highest bounty", "random"}, 1)
-    addDial(a, "Search radius", 10, 300, 120, " st", 0)
-    addSwitch(a, "Return to safety", true)
-
-    local b = newGroup(farming, 2, "payout")
-    addSwitch(b, "Bank when full", true)
-    addDial(b, "Bank at", 0, 100, 80, "%", 0)
-    addEntry(b, "names to skip, comma separated")
-    addAction(b, "run one cycle")
-end
-
-local visuals = newPage("Visuals")
-do
-    local a = newGroup(visuals, 1, "players")
-    addSwitch(a, "Player ESP", true)
-    addSwitch(a, "Outline", true)
-    addSwitch(a, "Health bar", true)
-    addSwitch(a, "Distance", false)
-    addChoice(a, "Box style", {"corner", "full", "dotted"}, 1)
-    addDial(a, "Opacity", 0, 100, 72, "%", 0)
-
-    local b = newGroup(visuals, 2, "scene")
-    addSwitch(b, "Chams", false)
-    addSwitch(b, "Clear fog", true)
-    addSwitch(b, "Full bright", false)
-    addDial(b, "Brightness", 0, 5, 2, "", 1)
-    addSwitch(b, "Hit markers", true)
-end
-
-local settings = newPage("Settings")
-do
-    local a = newGroup(settings, 1, "interface")
+    local a = newGroup(window, 1, "interface")
     addSwitch(a, "Animations", true, function(v) motion = v end)
-    addSwitch(a, "Grain", true, function(v)
+    addSwitch(a, "Drifting dust", true, function(v)
         grain = v
         for _, s in ipairs(specks) do s.object.Visible = v end
     end)
@@ -2547,9 +2414,8 @@ do
         shell.Size = UDim2.fromOffset(math.floor(CW * v / 100), math.floor(CH * v / 100))
     end)
 
-    local b = newGroup(settings, 2, "session")
+    local b = newGroup(window, 1, "session")
     addChoice(b, "Hide key", {"RightShift", "RightControl", "Insert", "F4"}, 1)
-    addSwitch(b, "Remember last section", true)
     addNote(b, "your key is stored locally at " .. CONFIG.keyFile)
     addAction(b, "forget my key", function()
         if type(delfile) == "function" then pcall(delfile, CONFIG.keyFile) end
@@ -2632,33 +2498,6 @@ end
 local wanted = initialPage
 if not (wanted and pages[wanted]) then wanted = "Combat" end
 choosePage(wanted)
-
--- ---------------------------------------------------------------- find
-local findOpen = false
-local function filter(query)
-    local needle = string.lower(query or "")
-    for _, page in pairs(pages) do
-        for _, group in ipairs(page.groups) do
-            group.card.Visible = needle == ""
-                or string.find(string.lower(group.title), needle, 1, true) ~= nil
-        end
-    end
-end
-on(findChip.Activated, function()
-    findOpen = not findOpen
-    move(findWrap, 0.24, {Size = UDim2.fromOffset(CW - 40, findOpen and 30 or 0)})
-    move(stage, 0.24, {
-        Position = UDim2.fromOffset(0, stageTop + (findOpen and 40 or 0)),
-        Size = UDim2.fromOffset(CW, stageH - (findOpen and 40 or 0)),
-    })
-    if findOpen then
-        task.delay(0.1, function() if findWrap.Parent then findField:CaptureFocus() end end)
-    else
-        findField.Text = ""
-        filter("")
-    end
-end)
-on(findField:GetPropertyChangedSignal("Text"), function() filter(findField.Text) end)
 
 -- ---------------------------------------------------------------- accent
 local accents = {T.accent, T.aqua, T.lilac, Color3.fromRGB(255, 170, 200)}
