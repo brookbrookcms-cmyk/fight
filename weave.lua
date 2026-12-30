@@ -80,7 +80,7 @@ local function sessionJson()
         local tail=Http:JSONEncode(events):sub(2,-2)
         body=body..(#body>0 and "," or "")..tail
     end
-    return '{"version":4,"duration":'..tostring(math.round((os.clock()-start)*1000)/1000)..',"events":['..body..']}'
+    return '{"version":5,"duration":'..tostring(math.round((os.clock()-start)*1000)/1000)..',"events":['..body..']}'
 end
 local function info(p)
     local c=p.Character
@@ -275,6 +275,10 @@ local function turnDelta(a,b)
     if not a or not b then return 0 end
     return math.deg(math.atan2(math.sin(b-a),math.cos(b-a)))
 end
+local function outcome(animation,travel,event)
+    if not animation then return event and "noAnimation" or "noButtonEvent" end
+    return travel>=2 and "confirmed" or "shortTravel"
+end
 local function mobileInput(choice,h,cue)
     local dir=choice.name
     local target=buttons[dir]
@@ -300,8 +304,11 @@ local function mobileInput(choice,h,cue)
     local before=buttonActivity
     local started=os.clock()
     local body,cam=heading(root),heading(workspace.CurrentCamera)
-    local bodyTurn,camTurn=0,0
+    local bodyTurn,camTurn,travel,peak=0,0,0,0
     local function sampleTurn()
+        local delta=flat(root.Position-origin)
+        travel=math.max(travel,delta:Dot(vector))
+        peak=math.max(peak,delta.Magnitude)
         local b,c=heading(root),heading(workspace.CurrentCamera)
         bodyTurn=bodyTurn+turnDelta(body,b)
         camTurn=camTurn+turnDelta(cam,c)
@@ -318,23 +325,22 @@ local function mobileInput(choice,h,cue)
     local ended,why=stopNative()
     assert(ok,tostring(err))
     assert(ended,tostring(why))
-    local travel=0
     repeat
         Run.Heartbeat:Wait()
         if not alive or h.Health<=0 or h.RootPart~=root or me.Character~=h.Parent then return false end
         sampleTurn()
-        travel=math.max(travel,flat(root.Position-origin):Dot(vector))
     until os.clock()-started>=.42
     local event=buttonActivity>before
     local stamp=weaveTimes[dir]
     local animation=stamp>=started
-    local confirmed=animation and travel>=2 and (dir=="back" or event)
-    log("nativeDodgeCheck",{id=cue and cue.id,direction=dir,
+    local result=outcome(animation,travel,event)
+    local confirmed=result=="confirmed"
+    log("nativeDodgeCheck",{seq=cue.seq,id=cue and cue.id,direction=dir,
         cueToWeaveMs=cue and animation and math.round((stamp-cue.t)*1000) or nil,
         button=target.Name,buttonEvent=event,animation=animation,weaveId=animation and weaveIds[dir] or nil,
         bodyTurn=math.round(bodyTurn),cameraTurn=math.round(camTurn),
-        studs=math.round(travel*100)/100,confirmed=confirmed})
-    return confirmed
+        result=result,peakStuds=math.round(peak*100)/100,studs=math.round(travel*100)/100,confirmed=confirmed})
+    return result
 end
 local alertStroke,alertSerial=nil,0
 local function clearAlert()
@@ -360,6 +366,10 @@ local function mobileAlert(choice)
     status.Text="Dodge now · suggested "..direction.." · tap game button"
 end
 local lastDodge,lastChoice=-math.huge,nil
+local function cooldownLeft(now)
+    -- A touch reserves the observation interval. Actual weaves retain full recovery.
+    return math.max(lastDodge+(UIS.TouchEnabled and .42 or .7),lastWeave+.7)-now
+end
 local function choose(mine,attacker,mobile)
     local frame=mobile and mine or workspace.CurrentCamera
     if not frame then return nil end
@@ -420,7 +430,7 @@ local function choose(mine,attacker,mobile)
     return best
 end
 local function dodge(attacker,cue)
-    if not enabled or busy or UIS:GetFocusedTextBox() or os.clock()-math.max(lastDodge,lastWeave)<.7 then return false end
+    if not enabled or busy or UIS:GetFocusedTextBox() or cooldownLeft(os.clock())>0 then return false end
     local h,mine=info(me)
     if not h or h.Health<=0 or h.Sit or not attacker.Parent then return false end
     local choice=choose(mine,attacker,UIS.TouchEnabled)
@@ -439,8 +449,12 @@ local function dodge(attacker,cue)
             if UIS.TouchEnabled then
                 local dir=choice.name
                 local observed=mobileInput(choice,h,cue)
-                if not alive or not enabled then return end
-                if not observed then
+                if not alive or not enabled or not observed or me.Character~=h.Parent then return end
+                if observed=="shortTravel" then
+                    misses[dir]=0
+                    status.Text=dir.." weave started · short travel"
+                elseif observed~="confirmed" then
+                    nextScan=0
                     misses[dir]=(misses[dir] or 0)+1
                     mobileAlert(choice)
                     status.Text="Native touch unconfirmed · tap highlighted dodge"
@@ -502,25 +516,35 @@ local function estimate(id)
 end
 local function recordHit(now)
     -- Multiple nearby attacks make attribution ambiguous. Skip those examples.
-    local match
+    local match,count=nil,0
     for _,r in ipairs(recent) do
         local age=now-r.t
-        if age>=.06 and age<=1.1 and r.d<=8 and r.facing>=.70 and r.clear then
-            if match then match=nil break end
-            match=r
+        local phase=age*r.speed
+        if age>=.06 and age<=1.1 and (r.length<=0 or phase<=r.length+.1) then
+            match,count=r,count+1
         end
     end
     table.clear(recent)
-    if not match then return end
+    if count~=1 then
+        log("damageUnresolved",{candidates=count})
+        return
+    end
     local id=match.id
     local elapsed=now-match.t
     local phase=elapsed*match.speed
-    if phase<.12 or phase>1.1 or (windup[id] and math.abs(phase-windup[id])>.16) then return end
+    if phase<.12 or phase>1.1 or (windup[id] and math.abs(phase-windup[id])>.16) then
+        log("damageUnresolved",{candidates=1,reason="phase"})
+        return
+    end
+    local cue=match.cue
+    log("timing",{seq=cue.seq,id=id,actor=match.actor,inferred=true,
+        cueToDamageMs=math.round(elapsed*1000),
+        decisionToDamageMs=cue.sent and math.round((now-cue.sent)*1000) or nil})
     local list=learned[id] or {}
     learned[id]=list
     table.insert(list,phase)
     if #list>5 then table.remove(list,1) end
-    log("correlation",{id=id,actor=match.actor,count=#list,delayMs=math.round(elapsed*1000)})
+    log("correlation",{seq=cue.seq,id=id,actor=match.actor,count=#list,delayMs=math.round(elapsed*1000)})
 end
 local function predict(id,age,d,facing,closing,lateral,speed,phase,impact)
     if speed<=0 or facing<.4 or d>13 then return false end
@@ -546,13 +570,13 @@ local function predict(id,age,d,facing,closing,lateral,speed,phase,impact)
 end
 local watched,cues={},{}
 local evaluateCues
-local lastThreat
+local serial=0
 
 local function clear(p)
     for track,cue in pairs(cues) do
         if p==me or cue.player==p then cues[track]=nil end
     end
-    if p==me then table.clear(recent) lastThreat=nil nextScan=0 table.clear(retryAfter) table.clear(misses) end
+    if p==me then table.clear(recent) lastDodge,lastWeave=-math.huge,-math.huge nextScan=0 table.clear(retryAfter) table.clear(misses) end
     if watched[p] then
         for _,c in ipairs(watched[p]) do c:Disconnect() end
         watched[p]=nil
@@ -572,12 +596,6 @@ local function watch(p,c)
             table.insert(cons,h.HealthChanged:Connect(function(value)
                 if value<prev-.1 then
                     local stamp=os.clock()
-                    local r=lastThreat
-                    if r and stamp-r.sent<=1 then
-                        log("timing",{id=r.id,actor=r.actor,cueToDamageMs=math.round((stamp-r.start)*1000),
-                            decisionToDamageMs=math.round((stamp-r.sent)*1000)})
-                        lastThreat=nil
-                    end
                     log("damage",{before=prev,after=value})
 
                     recordHit(stamp)
@@ -611,9 +629,10 @@ local function watch(p,c)
             local action=priority=="Action" or priority=="Action2" or priority=="Action3" or priority=="Action4"
             if not action and not windup[id] and not reach[id] then return end
             if byId[id] then return end
-            cues[track]={player=p,humanoid=h,id=id,t=os.clock(),root=root,character=c,track=track,impact=estimate(id),priority=priority,
+            serial=serial+1
+            cues[track]={seq=serial,player=p,humanoid=h,id=id,t=os.clock(),root=root,character=c,track=track,impact=estimate(id),priority=priority,
                 logged=false,used=false}
-            log("cue",{actor=actor(p),id=id,priority=priority,distance=d,speed=track.Speed,length=track.Length})
+            log("cue",{seq=serial,actor=actor(p),id=id,priority=priority,distance=d,speed=track.Speed,length=track.Length})
             if evaluateCues then evaluateCues() end
         end))
     end)
@@ -632,6 +651,10 @@ on(Players.PlayerRemoving,function(p)
     actors[p]=nil
 end)
 
+local function deferCue(best,upcoming,now)
+    return best and not best.eta and upcoming[best.player] and now-best.t>.25 and best.distanceAtDecision>4
+end
+
 -- Recheck active cues as distance and facing change after the animation begins.
 evaluateCues=function()
     if not alive or not next(cues) then return end
@@ -640,6 +663,7 @@ evaluateCues=function()
     if not h or h.Health<=0 or h.Sit then table.clear(cues) return end
     local now=os.clock()
     local best,bestScore=nil,-math.huge
+    local upcoming={}
     local params
     local function clearPath(root,delta)
         if not params then
@@ -688,14 +712,21 @@ evaluateCues=function()
                         open=clearPath(root,delta)
                         if open then
                             cue.logged=true
-                            table.insert(recent,{id=cue.id,t=cue.t,d=d,facing=facing,clear=true,
+                            table.insert(recent,{cue=cue,id=cue.id,t=cue.t,length=track.Length,
                                 actor=actor(p),speed=track.Speed})
                             if #recent>64 then table.remove(recent,1) end
                             log("candidate",{actor=actor(p),id=cue.id,distance=d,facing=facing,closing=closing,speed=track.Speed,priority=cue.priority})
                         end
                     end
+                    if canDodge and cue.impact and facing>=.7 then
+                        local due=(cue.impact-phase)/track.Speed
+                        if due>.27 and due<.7 and d<=8 and closing>=-2 then
+                            if open==nil then open=clearPath(root,delta) end
+                            if open then upcoming[p]=math.min(upcoming[p] or math.huge,due) end
+                        end
+                    end
                     if ready and canDodge then
-                        local cooldown=.7-(now-math.max(lastDodge,lastWeave))
+                        local cooldown=cooldownLeft(now)
                         if cooldown>0 then
                             if not cue.cooldown then
                                 cue.cooldown=true
@@ -708,6 +739,7 @@ evaluateCues=function()
                                 if open==nil then open=clearPath(root,delta) end
                                 if open then
                                     cue.eta=eta
+                                    cue.distanceAtDecision=d
                                     best,bestScore=cue,score
                                 elseif not cue.blockLogged then
                                     cue.blockLogged=true
@@ -720,14 +752,20 @@ evaluateCues=function()
             end
         end
     end
+    -- Avoid spending recovery on an old, distant cue during a known windup.
+    if deferCue(best,upcoming,now) then
+        best.used=true
+        log("deferred",{seq=best.seq,id=best.id,reason="overlapping windup"})
+        return
+    end
     if best then
         local who=Players:GetPlayerFromCharacter(best.character)
         local name=who and actor(who) or "unknown"
         local ms=math.round((now-best.t)*1000)
         if dodge(best.root,best) then
             best.used=true
-            lastThreat={id=best.id,actor=name,start=best.t,sent=now}
-            log("threat",{id=best.id,actor=name,cueToDecisionMs=ms,estimatedLeadMs=best.eta and math.round(best.eta*1000) or nil,priority=best.priority})
+            best.sent=now
+            log("threat",{seq=best.seq,id=best.id,actor=name,cueToDecisionMs=ms,estimatedLeadMs=best.eta and math.round(best.eta*1000) or nil,priority=best.priority})
         else
             best.retryAt=now+.06
         end
@@ -738,7 +776,6 @@ local function switch(onState)
     enabled=onState
     table.clear(cues)
     table.clear(recent)
-    lastThreat=nil
     release()
     stopNative()
     clearAlert()
