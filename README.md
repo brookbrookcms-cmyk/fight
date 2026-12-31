@@ -99,9 +99,16 @@ picture, one bar of facts slides up, in three parts:
 
 Run fills a progress strip, then the view falls into the core.
 
-**Console**: a dark window in monospace. The six sections are tabs across the
-top, with a lit underline that slides to the chosen one. `RightShift` hides
-it, it can be dragged by its top, and it scales down to fit small screens.
+**Console**: a dark window in monospace, every corner rounded. The six
+sections are tabs on a pill bar, with a lit pill that slides to the chosen
+one. The rim is a gradient, the top edge catches a highlight, a sheen crosses
+the glass every few seconds, and fireflies drift up through it. `RightShift`
+hides it, it can be dragged by its top, and it scales down to fit small
+screens.
+
+Hidden, it rests as a **pill button** on the left — the mark, *HAZEL* and a
+chevron — floating gently with a glow behind it. Click it to bring the window
+back.
 
 **Combat** holds the one feature, **auto dodge**, in a card down the left side
 with a plain **ON / OFF** switch. The lit half is the one running, and the

@@ -1831,13 +1831,47 @@ shell.AnchorPoint = Vector2.new(0.5, 0.5)
 shell.Position = UDim2.fromScale(0.5, 0.5)
 shell.ClipsDescendants = true
 shell.ZIndex = 3
-round(shell, 8)
+round(shell, 16)
 make("UIGradient", shell, {
     Rotation = 90,
     Color = ColorSequence.new(Color3.fromRGB(18, 27, 60), T.void),
 })
 local shellScale = make("UIScale", shell, {Scale = 1})
 local shellRing = ring(shell, T.edge, 0.45)
+make("UIGradient", shellRing, {
+    Rotation = 90,
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, T.accent),
+        ColorSequenceKeypoint.new(0.55, T.edge),
+        ColorSequenceKeypoint.new(1, T.hair),
+    }),
+})
+
+-- the light caught along the top edge
+local brow = pane(shell, 18, 1, CW - 36, 1, T.bright, 0.82)
+brow.ZIndex = 20
+make("UIGradient", brow, {
+    Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 1),
+        NumberSequenceKeypoint.new(0.5, 0),
+        NumberSequenceKeypoint.new(1, 1),
+    }),
+})
+
+-- a slow sheen crossing the glass
+local sheen = pane(shell, 0, 0, 64, CH + 160, T.bright, 0.9)
+sheen.AnchorPoint = Vector2.new(0.5, 0.5)
+sheen.Position = UDim2.fromOffset(-120, CH / 2)
+sheen.Rotation = 16
+sheen.ZIndex = 9
+sheen.Visible = false
+make("UIGradient", sheen, {
+    Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 1),
+        NumberSequenceKeypoint.new(0.5, 0.45),
+        NumberSequenceKeypoint.new(1, 1),
+    }),
+})
 
 -- moonlight pooling in the top right corner
 local bleed = pane(shell, 0, 0, CW, CH, T.void, 1)
@@ -1874,7 +1908,7 @@ local function headChip(glyph, x, size)
     b.BackgroundColor3 = T.raised
     b.BackgroundTransparency = 0.5
     b.ZIndex = 12
-    round(b, 5)
+    round(b, 14)
     local r = ring(b, T.hair, 0.3)
     local g = write(b, glyph, 0, 0, 28, 28, size or 12, T.dim, "monoMid", Enum.TextXAlignment.Center)
     g.ZIndex = 13
@@ -1905,13 +1939,17 @@ local navOrder = {
 local barX, barY, barW, barH = 20, 64, CW - 40, 38
 local bar = pane(shell, barX, barY, barW, barH, T.void, 0.45)
 bar.ZIndex = 10
-round(bar, 5)
+round(bar, 19)
 ring(bar, T.hair, 0.2)
 local tabW = (barW - 8) / #navOrder
 local tick = pane(bar, 4, 4, tabW, barH - 8, T.raised, 0.2)
 tick.ZIndex = 11
-round(tick, 4)
+round(tick, 15)
 local tickRing = ring(tick, T.hair, 0.3)
+make("UIGradient", tick, {
+    Rotation = 90,
+    Color = ColorSequence.new(Color3.fromRGB(34, 46, 92), T.raised),
+})
 local tickGlow = pane(tick, 14, barH - 11, tabW - 28, 2, T.accent, 0)
 tickGlow.ZIndex = 12
 
@@ -1921,7 +1959,7 @@ for index, entry in ipairs(navOrder) do
     b.ZIndex = 14
     local tint = pane(b, 0, 0, tabW, barH - 8, T.bright, 1)
     tint.ZIndex = 12
-    round(tint, 4)
+    round(tint, 15)
     local num = dot(b, 16, (barH - 8) / 2, 5, T.accent, 1, 15)
     local name = write(b, string.lower(entry.name), 0, 0, tabW, barH - 8, 11, T.dim, "monoMid", Enum.TextXAlignment.Center)
     name.ZIndex = 15
@@ -1979,14 +2017,29 @@ local function newGroup(page, column, title)
     card.LayoutOrder = page.tally[column]
     card.ZIndex = 12
     card.ClipsDescendants = true
-    round(card, 5)
+    round(card, 12)
     card.BackgroundTransparency = 0.1
+    make("UIGradient", card, {
+        Rotation = 90,
+        Color = ColorSequence.new(Color3.fromRGB(26, 36, 72), T.panel),
+    })
     local cardRing = ring(card, T.hair, 0.15)
+    local cardLip = pane(card, 14, 1, colWidth - 28, 1, T.bright, 0.9)
+    cardLip.Size = UDim2.new(1, -28, 0, 1)
+    cardLip.ZIndex = 16
+    make("UIGradient", cardLip, {
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1),
+            NumberSequenceKeypoint.new(0.5, 0),
+            NumberSequenceKeypoint.new(1, 1),
+        }),
+    })
 
     local head = press(card, 0, 0, colWidth, 38)
     head.Size = UDim2.new(1, 0, 0, 38)
     head.ZIndex = 14
     local accent = pane(head, 16, 13, 3, 12, T.accent, 0.3)
+    round(accent, 2)
     accent.ZIndex = 15
     local headText = write(head, (string.gsub(title, "^%l", string.upper)), 30, 0, colWidth - 64, 38, 11,
         T.text, "monoMid")
@@ -2076,11 +2129,11 @@ local function addSwitch(group, name, default, callback)
     local pad = pane(line, 0, 8, 14, 14, T.raised, 0.35)
     pad.Position = UDim2.new(1, -28, 0, 8)
     pad.ZIndex = 15
-    round(pad, 3)
+    round(pad, 7)
     local padRing = ring(pad, T.edge, 0.3)
     local core = pane(pad, 3, 3, 8, 8, T.accent, 1)
     core.ZIndex = 16
-    round(core, 2)
+    round(core, 4)
     local coreScale = make("UIScale", core, {Scale = 0.4})
     local halo = pane(line, 0, 5, 20, 20, T.accent, 1)
     halo.Position = UDim2.new(1, -31, 0, 5)
@@ -2130,11 +2183,11 @@ local function addDial(group, name, low, high, default, suffix, places, callback
     fill.ZIndex = 16
     local knob = pane(track, -4, -3, 8, 8, T.glint)
     knob.ZIndex = 17
-    round(knob, 4)
+    round(knob, 7)
     local knobScale = make("UIScale", knob, {Scale = 1})
     local knobHalo = pane(track, -8, -7, 16, 16, T.accent, 0.84)
     knobHalo.ZIndex = 16
-    round(knobHalo, 8)
+    round(knobHalo, 12)
 
     local current = default
     local function render(instant)
@@ -2187,8 +2240,9 @@ local function addDial(group, name, low, high, default, suffix, places, callback
 end
 
 -- the feature itself: one switch, on or off, no pop-ups over the game
+local meter, meterOn = {}, true
 local function addToggle(group, note, default, callback)
-    local line = newLine(group, 98)
+    local line = newLine(group, 150)
     local blurb = make("TextLabel", line, {
         Position = UDim2.fromOffset(14, 6), Size = UDim2.fromOffset(colWidth - 28, 28),
         BackgroundTransparency = 1, Text = note, TextSize = 11, TextColor3 = T.dim,
@@ -2197,17 +2251,17 @@ local function addToggle(group, note, default, callback)
     })
     applyFont(blurb, "mono")
 
-    local segW, segH, segY = 160, 36, 44
+    local segW, segH, segY = 170, 38, 42
     local seg = pane(line, 14, segY, segW, segH, T.void, 0.3)
     seg.ZIndex = 15
-    round(seg, 7)
+    round(seg, 18)
     ring(seg, T.hair, 0.25)
     local knobGlow = pane(line, 10, segY - 4, segW / 2 + 2, segH + 8, T.accent, 1)
     knobGlow.ZIndex = 14
-    round(knobGlow, 11)
+    round(knobGlow, 20)
     local knob = pane(seg, 3, 3, segW / 2 - 3, segH - 6, T.accent)
     knob.ZIndex = 16
-    round(knob, 5)
+    round(knob, 16)
     local onBtn = press(seg, 0, 0, segW / 2, segH)
     onBtn.ZIndex = 18
     local offBtn = press(seg, segW / 2, 0, segW / 2, segH)
@@ -2217,6 +2271,20 @@ local function addToggle(group, note, default, callback)
     local offText = write(seg, "OFF", segW / 2, 0, segW / 2, segH, 12, T.faint, "monoMid",
         Enum.TextXAlignment.Center)
     offText.ZIndex = 17
+    -- a strip that moves while it is working, and lies flat when it is not
+    local well = pane(line, 14, segY + segH + 14, colWidth - 28, 40, T.void, 0.45)
+    well.ZIndex = 14
+    round(well, 10)
+    ring(well, T.hair, 0.4)
+    local count = 26
+    local step = (colWidth - 56) / (count - 1)
+    for i = 1, count do
+        local bar = pane(well, 14 + (i - 1) * step, 18, 4, 4, T.accent, 0.3)
+        bar.ZIndex = 15
+        round(bar, 2)
+        meter[i] = {object = bar, x = 14 + (i - 1) * step, mid = 20}
+    end
+
     local statePip = dot(line, colWidth - 104, segY + segH / 2, 8, T.accent, 0, 15)
     local stateWord = write(line, "running", colWidth - 92, segY, 90, segH, 12, T.accent, "monoMid")
     stateWord.ZIndex = 15
@@ -2233,6 +2301,10 @@ local function addToggle(group, note, default, callback)
         move(statePip, d, {BackgroundColor3 = state and T.accent or T.faint})
         move(stateWord, d, {TextColor3 = state and T.accent or T.faint})
         stateWord.Text = state and "running" or "paused"
+        meterOn = state
+        for _, m in ipairs(meter) do
+            move(m.object, d, {BackgroundColor3 = state and T.accent or T.faint})
+        end
     end
     paint(true)
 
@@ -2249,7 +2321,7 @@ local function addToggle(group, note, default, callback)
         local lit = pane(half, 0, 0, segW / 2, segH, T.bright, 1)
         lit.Size = UDim2.fromScale(1, 1)
         lit.ZIndex = 17
-        round(lit, 5)
+        round(lit, 16)
         on(half.MouseEnter, function() move(lit, 0.12, {BackgroundTransparency = 0.94}) end)
         on(half.MouseLeave, function() move(lit, 0.16, {BackgroundTransparency = 1}) end)
     end
@@ -2307,7 +2379,7 @@ local function addChoice(group, name, options, startIndex, callback)
         local sheet = pane(sheetLayer, localX, localY, width, 0, T.raised)
         sheet.ZIndex = 85
         sheet.ClipsDescendants = true
-        round(sheet, 5)
+        round(sheet, 10)
         ring(sheet, T.edge, 0.1)
         local list = make("ScrollingFrame", sheet, {
             Position = UDim2.fromOffset(0, 4), Size = UDim2.new(1, 0, 1, -8),
@@ -2374,7 +2446,7 @@ local function addAction(group, name, callback)
     b.BackgroundColor3 = T.accent
     b.BackgroundTransparency = 0.9
     b.ZIndex = 15
-    round(b, 4)
+    round(b, 10)
     local bRing = ring(b, T.accent, 0.6)
     local t = write(b, string.lower(name), 0, 0, colWidth - 28, 28, 10.5, T.accent, "monoMid",
         Enum.TextXAlignment.Center)
@@ -2494,18 +2566,52 @@ on(tintChip.Activated, function()
 end)
 
 -- ---------------------------------------------------------------- window
-local launcher = press(gui, 0, 0, 44, 44)
-launcher.Position = UDim2.new(0, 22, 0.5, -22)
-launcher.BackgroundColor3 = T.void
-launcher.ZIndex = 5
-launcher.Visible = false
+local launcher = press(gui, 0, 0, 132, 46)
+launcher.AnchorPoint = Vector2.new(0, 0.5)
+launcher.Position = UDim2.new(0, 24, 0.5, 0)
 launcher.BackgroundColor3 = T.pit
-round(launcher, 8)
-ring(launcher, T.accent, 0.35)
-local launcherDot = leafMark(launcher, 22, 22, 18, 6)
+launcher.BackgroundTransparency = 0
+launcher.ZIndex = 6
+launcher.Visible = false
+round(launcher, 23)
+make("UIGradient", launcher, {
+    Rotation = 90,
+    Color = ColorSequence.new(Color3.fromRGB(22, 32, 70), T.void),
+})
+local launcherRing = ring(launcher, T.accent, 0.45)
+local launcherLip = pane(launcher, 20, 1, 92, 1, T.bright, 0.86)
+launcherLip.ZIndex = 9
+make("UIGradient", launcherLip, {
+    Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 1),
+        NumberSequenceKeypoint.new(0.5, 0),
+        NumberSequenceKeypoint.new(1, 1),
+    }),
+})
+local launcherGlow = softGlow(gui, 90, 0, 240, T.accent, 0.82, 5, 1)
+launcherGlow.Visible = false
+local launcherHalo = dot(launcher, 27, 23, 34, T.accent, 0.84, 7)
+leafMark(launcher, 27, 23, 19, 8)
+local launcherWord = write(launcher, "HAZEL", 48, 0, 70, 46, 12, T.text, "monoMid")
+launcherWord.ZIndex = 8
+local launcherArrow = write(launcher, "›", 0, 0, 118, 46, 15, T.faint, "bold",
+    Enum.TextXAlignment.Right)
+launcherArrow.ZIndex = 8
 local launcherScale = make("UIScale", launcher, {Scale = 1})
-on(launcher.MouseEnter, function() move(launcherScale, 0.14, {Scale = 1.1}) end)
-on(launcher.MouseLeave, function() move(launcherScale, 0.18, {Scale = 1}) end)
+on(launcher.MouseEnter, function()
+    move(launcherScale, 0.16, {Scale = 1.07}, Enum.EasingStyle.Back)
+    move(launcherRing, 0.16, {Transparency = 0.05})
+    move(launcherWord, 0.16, {TextColor3 = T.bright})
+    move(launcherArrow, 0.16, {TextColor3 = T.accent, Position = UDim2.fromOffset(5, 0)})
+    glowTo(launcherGlow, 0.55)
+end)
+on(launcher.MouseLeave, function()
+    move(launcherScale, 0.2, {Scale = 1})
+    move(launcherRing, 0.2, {Transparency = 0.45})
+    move(launcherWord, 0.2, {TextColor3 = T.text})
+    move(launcherArrow, 0.2, {TextColor3 = T.faint, Position = UDim2.fromOffset(0, 0)})
+    glowTo(launcherGlow, 0.82)
+end)
 
 local shown = true
 local fit = 1
@@ -2516,6 +2622,7 @@ local function setShown(value)
     if value then
         shell.Visible = true
         launcher.Visible = false
+        launcherGlow.Visible = false
         shellScale.Scale = fit * 0.96
         move(shellScale, 0.3, {Scale = fit})
         if pages[chosen] then reveal(pages[chosen]) end
@@ -2525,8 +2632,9 @@ local function setShown(value)
             if not shown and shell.Parent then
                 shell.Visible = false
                 launcher.Visible = true
-                launcherScale.Scale = 0.6
-                glide(launcherScale, 0.28, {Scale = 1}, Enum.EasingStyle.Back)
+                launcherGlow.Visible = true
+                launcherScale.Scale = 0.5
+                glide(launcherScale, 0.34, {Scale = 1}, Enum.EasingStyle.Back)
             end
         end)
     end
@@ -2588,9 +2696,18 @@ watchCamera()
 -- ---------------------------------------------------------------- ambient
 local clock = 0
 on(RunService.RenderStepped, function(dt)
-    if not shell.Visible then return end
     local step = math.min(dt, 0.1)
     clock = clock + step
+
+    if launcher.Visible then
+        local bob = math.sin(clock * 1.8)
+        launcher.Position = UDim2.new(0, 24, 0.5, bob * 3)
+        launcherHalo.BackgroundTransparency = 0.84 - 0.1 * (0.5 + 0.5 * bob)
+        local p = launcher.AbsolutePosition
+        launcherGlow.Position = UDim2.fromOffset(p.X + 66, p.Y + 23)
+    end
+
+    if not shell.Visible then return end
 
     if grain then
         for _, s in ipairs(specks) do
@@ -2602,6 +2719,24 @@ on(RunService.RenderStepped, function(dt)
             s.object.Position = UDim2.fromOffset(s.x + math.sin(clock * 0.6 + s.phase) * s.sway, s.y)
             s.object.BackgroundTransparency = 0.55 + 0.35 * math.sin(clock * 1.2 + s.phase)
         end
+    end
+
+    if motion then
+        local sweep = (clock % 8) / 1.3
+        if sweep <= 1 then
+            sheen.Visible = true
+            sheen.Position = UDim2.fromOffset(-120 + (CW + 240) * sweep, CH / 2)
+        else
+            sheen.Visible = false
+        end
+    end
+
+    for i, m in ipairs(meter) do
+        local h = meterOn and (4 + 24 * (0.5 + 0.5 * math.sin(clock * 4.2 + i * 0.45))
+            * (0.45 + 0.55 * (0.5 + 0.5 * math.sin(clock * 1.3 + i * 0.12)))) or 4
+        m.object.Size = UDim2.fromOffset(3, h)
+        m.object.Position = UDim2.fromOffset(m.x, m.mid - h / 2)
+        m.object.BackgroundTransparency = meterOn and (0.2 + 0.4 * (1 - h / 28)) or 0.65
     end
 
     local breath = 0.5 + 0.5 * math.sin(clock * 1.6)
