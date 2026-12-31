@@ -67,8 +67,9 @@ To use a picture you have uploaded to Roblox instead, set
 
 The portal covers the whole screen on a phone, a tablet or a PC. The map is
 scaled to fit the screen, sits below Roblox's top bar, and the space around it
-is filled with stars. It refits when the window changes. The map itself takes
-up about 85% of that space, and the console about half the width of a phone.
+is filled with stars. It refits when the window changes. The map takes up
+about two thirds of that space on a tablet or PC and a little more on a phone,
+and the console is about half the width of a phone.
 
 **Key gate**: the black hole over one sheet of dark glass with the key field,
 *Get key* and *Unlock*.
@@ -83,23 +84,24 @@ up about 85% of that space, and the console about half the width of a phone.
   the others show a *Not available* picture
 - drifting smoke, twinkling stars, long orbits with comets, and parallax that
   leans after your cursor
-- *Home* and *Pages*, a brand seat under the core, and zoom / reset / labels
-  tools along the bottom
+- *Home* at the top, the name under the core, and zoom / reset / labels tools
+  along the bottom. Buttons are an icon and a word, with nothing drawn round
+  them
 
 While the portal is open, the game world behind it is blurred with Roblox's
 `BlurEffect`.
 
-**Game screen**: pick a card and the camera flies it to the top of the
-screen, where it opens into a wide picture. Under it a sheet of glass holds
-the facts, the readings, and *Run Hazel*, *Loader* and *Discord*. Run fills a
-progress strip, then the view falls into the core.
+**Game screen**: pick a card and the camera flies to it, the rest of the map
+clears, and one small card opens with the picture, the name, a line about it,
+and *Run Hazel*, *Loader* and *Discord*. Run fills a progress line, then the
+view falls into the core.
 
-**Console**: a brushed-glass window with light walking around its rim. The
+**Console**: a brushed-glass window with a faint edge. The
 six sections sit in a sidebar under *Gameplay*, *Utility* and *System*; the
 button beside the logo folds it down to icons. The logo is a small black hole
 that keeps spinning, and slows down while auto dodge is off. Drag the window
-by its top. Minimise or `RightShift` hides it, the arrows enlarge it, and × asks
-for a second tap because quitting also stops auto dodge.
+by its top. Minimise or `RightShift` hides it, and × asks for a second tap
+because quitting also stops auto dodge.
 
 Hidden, it rests as a **button** with the spinning logo, *HAZEL* and whether
 auto dodge is active. Tap it to bring the window back, or drag it anywhere.
