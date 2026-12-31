@@ -67,7 +67,8 @@ To use a picture you have uploaded to Roblox instead, set
 
 The portal covers the whole screen on a phone, a tablet or a PC. The map is
 scaled to fit the screen, sits below Roblox's top bar, and the space around it
-is filled with stars. It refits when the window changes.
+is filled with stars. It refits when the window changes. The map itself takes
+up about 85% of that space, and the console about half the width of a phone.
 
 **Key gate**: the black hole over one sheet of dark glass with the key field,
 *Get key* and *Unlock*.
@@ -115,8 +116,8 @@ built next.
 Smooth light can't be built from Roblox frames, so the black hole, logo,
 icons, glass, glow, smoke and *Not available* card are pre-rendered pictures
 embedded in `HAZEL_ART`. Like the rooftop still, each is written to `hazel/`
-once and loaded through `getcustomasset`. The black hole is twelve frames and
-the logo thirty-two, played as sprite sheets. If you change a picture, bump
+once and loaded through `getcustomasset`. The black hole is a sharp still
+with sixteen frames of moving light over it, and the logo is thirty-two frames. If you change a picture, bump
 `ART_VERSION` so the old copy on disk isn't reused.
 
 Executors without `writefile`/`getcustomasset` still work: the core and the
