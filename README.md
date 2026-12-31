@@ -111,9 +111,10 @@ chevron — floating gently with a glow behind it. Click it to bring the window
 back.
 
 **Combat** holds the one feature, **auto dodge**, in a card down the left side
-with a plain **ON / OFF** switch. The lit half is the one running, and the
-state reads *running* or *paused* beside it. Nothing is drawn over your screen
-— that switch is the only control.
+with a pill **ON / OFF** switch. The lit half is the one running, and the
+state reads *running* or *paused* beside it. Under the switch, a strip of 26
+bars moves while it is working and lies flat when it is paused. Nothing is
+drawn over your screen — that switch is the only control.
 
 The other five sections are deliberately empty, waiting on whatever gets
 built next.
