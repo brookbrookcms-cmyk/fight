@@ -7,15 +7,71 @@ midnight blue. One file: `interface.lua`.
 loadstring(game:HttpGet("https://raw.githubusercontent.com/brookbrookcms-cmyk/fight/main/interface.lua"))()
 ```
 
-It opens on deep space with a blue black hole at its centre: every game is a
-picture card on one line that runs around the core, and **Run Hazel** drops
-you through the core into the console.
+It opens on deep space with a blue black hole at its centre and asks for a
+key. Once the key is accepted the map comes online: every game is a picture
+card on one line that runs around the core, and **Run Hazel** drops you
+through the core into the console.
+
+## Key system
+
+Keys look like `HAZEL-GMHP-7FNQ` and change every day. Yesterday's key keeps
+working, so a key collected late at night is still good in the morning.
+
+Everything lives in the `CONFIG` table at the top of `interface.lua`.
+
+| Setting | What it does |
+| --- | --- |
+| `keySalt` | Seeds the daily sequence. **Change this and keep it private** — anyone with the salt can generate keys. |
+| `masterKeys` | Keys that always work. Yours. |
+| `getKeyUrl` | Where players collect a key. The *Get key* button copies it. |
+| `keyEndpoint` | Optional. Hazel requests `<endpoint>?key=...` and accepts the key if the reply contains `valid` or `true`. |
+| `rememberKey` | Stores a good key in `hazel/key.txt` so Hazel opens straight up next time. |
+| `keyFile` | Where that key is stored. |
+
+**Leave `getKeyUrl` blank while you are testing.** *Get key* then fills in
+today's key for you, so you can get through the gate without hosting anything.
+
+Set `getKeyUrl` once you have somewhere to send people. If you also host a
+checker, point `keyEndpoint` at it and that becomes the authority; the built-in
+daily key keeps working alongside it.
+
+### Generating today's key yourself
+
+Your key page needs to produce the same string. The algorithm is a Lehmer
+generator (`state = state * 16807 mod 2147483647`) over the alphabet
+`ABCDEFGHJKLMNPQRSTUVWXYZ23456789` — no `0`, `O`, `1` or `I`, so nobody
+mistypes it:
+
+```
+day   = floor(unix_time / 86400)
+seed  = (day * 7919 + keySalt * 131) mod 2147483647
+key   = "HAZEL-" .. chunk(seed, 4) .. "-" .. chunk(seed * 31 + 7, 4)
+```
+
+where `chunk(seed, n)` seeds the generator with `seed`, advances it `n` times,
+and takes `alphabet[(state mod 32) + 1]` each step.
+
+## The game picture
+
+The rooftop photograph is embedded in the script as base64 and written to
+`hazel/hero.jpg` on first run, then loaded through `getcustomasset`. No upload
+and no asset id needed.
+
+Executors without `writefile`/`getcustomasset` fall back to a painted skyline
+drawn from frames, so the cards and the picture frame still look right.
+
+To use a picture you have uploaded to Roblox instead, set
+`CONFIG.heroAssetId = "rbxassetid://123456789"` and it takes priority.
 
 ## Layout
 
 The portal covers the whole screen on a phone, a tablet or a PC. The map is
 scaled to fit the screen, sits below Roblox's top bar, and the space around it
 is filled with stars. It refits when the window changes.
+
+**Key gate**: the map at rest behind a dark scrim, with the core burning at
+the centre. Under it are the wordmark, one key field, and *Get key* and
+*Unlock*.
 
 **Universe**:
 
@@ -47,13 +103,13 @@ Run fills a progress strip, then the view falls into the core.
 top, with a lit underline that slides to the chosen one. `RightShift` hides
 it, it can be dragged by its top, and it scales down to fit small screens.
 
-**Auto dodge** sits at the top of Combat's left column, in a card with a plain
-**ON / OFF** switch. The lit half is the one running, and the state reads
-*running* or *paused* beside it. Nothing is drawn over your screen — that
-switch is the only control.
+**Combat** holds the one feature, **auto dodge**, in a card down the left side
+with a plain **ON / OFF** switch. The lit half is the one running, and the
+state reads *running* or *paused* beside it. Nothing is drawn over your screen
+— that switch is the only control.
 
-Every other card is an empty shell: the sections and their headings are laid
-out, waiting on whatever gets built next.
+The other five sections are deliberately empty, waiting on whatever gets
+built next.
 
 ## Textures
 
@@ -75,7 +131,7 @@ glows are drawn from frames instead.
   *Not available*. Edit `catalogue` in the portal to rename, add or remove
   them; the line follows them automatically.
 - The console is the interface only. Auto dodge does not drive game logic yet:
-  put your code in `set` inside `dodgeCard`, where `running` is true when it
-  should be working.
+  put your code in its `addToggle` callback on the Combat page, where `value`
+  is true when it should be running.
 - `weave.lua` is a separate script: the working weave and dodge prototype,
   with its own recorder and overlay.
