@@ -1,13 +1,13 @@
 # Hazel
 
 A full-screen star-map portal and control console for Fight in a Town, in
-midnight blue. One file: `interface.lua`.
+graphite and silver. One file: `interface.lua`.
 
 ```lua
 loadstring(game:HttpGet("https://raw.githubusercontent.com/brookbrookcms-cmyk/fight/main/interface.lua"))()
 ```
 
-It opens on deep space with a blue black hole at its centre and asks for a
+It opens on deep space with a turning black hole at its centre and asks for a
 key. Once the key is accepted the map comes online: every game is a picture
 card on one line that runs around the core, and **Run Hazel** drops you
 through the core into the console.
@@ -69,15 +69,14 @@ The portal covers the whole screen on a phone, a tablet or a PC. The map is
 scaled to fit the screen, sits below Roblox's top bar, and the space around it
 is filled with stars. It refits when the window changes.
 
-**Key gate**: the map at rest behind a dark scrim, with the core burning at
-the centre. Under it are the wordmark, one key field, and *Get key* and
-*Unlock*.
+**Key gate**: the black hole over one sheet of dark glass with the key field,
+*Get key* and *Unlock*.
 
 **Universe**:
 
-- a rendered black hole in blue and ice white: a photon ring, the far side
-  of the disc bent over the top, the near side crossing the shadow, under a
-  soft glow and a pulsing flare
+- a ray-traced black hole whose disc really turns: a photon ring, the far
+  side of the disc bent over the top, the near side crossing the shadow. It
+  races when a key is accepted and when you run a game
 - six game cards on **one line** that winds round the core, with light
   running along it. Fight in a Town shows the rooftop still and a LIVE badge;
   the others show a *Not available* picture
@@ -90,42 +89,35 @@ While the portal is open, the game world behind it is blurred with Roblox's
 `BlurEffect`.
 
 **Game screen**: pick a card and the camera flies it to the top of the
-screen. It opens into a wide picture with a cold glow behind it. Under the
-picture, one bar of facts slides up, in three parts:
+screen, where it opens into a wide picture. Under it a sheet of glass holds
+the facts, the readings, and *Run Hazel*, *Loader* and *Discord*. Run fills a
+progress strip, then the view falls into the core.
 
-- the game, its tagline, blurb and Configs
-- three readings: online, status and build
-- *Run Hazel*, *Loader* and *Discord*
+**Console**: a brushed-glass window with light walking around its rim. The
+six sections sit in a sidebar under *Gameplay*, *Utility* and *System*; the
+button beside the logo folds it down to icons. The logo is a small black hole
+that keeps spinning, and slows down while auto dodge is off. Drag the window
+by its top. Minimise or `RightShift` hides it, the arrows enlarge it, and × asks
+for a second tap because quitting also stops auto dodge.
 
-Run fills a progress strip, then the view falls into the core.
+Hidden, it rests as a **button** with the spinning logo, *HAZEL* and whether
+auto dodge is active. Tap it to bring the window back, or drag it anywhere.
 
-**Console**: a dark window in monospace, every corner rounded. The six
-sections are tabs on a pill bar, with a lit pill that slides to the chosen
-one. The rim is a gradient, the top edge catches a highlight, a sheen crosses
-the glass every few seconds, and fireflies drift up through it. `RightShift`
-hides it, it can be dragged by its top, and it scales down to fit small
-screens.
-
-Hidden, it rests as a **pill button** on the left — the mark, *HAZEL* and a
-chevron — floating gently with a glow behind it. Click it to bring the window
-back.
-
-**Combat** holds the one feature, **auto dodge**, in a card down the left side
-with a pill **ON / OFF** switch. The lit half is the one running, and the
-state reads *running* or *paused* beside it. Under the switch, a strip of 26
-bars moves while it is working and lies flat when it is paused. Nothing is
-drawn over your screen — that switch is the only control.
+**Combat** holds the one feature, **auto dodge**: an **ON / OFF** switch and
+its state, *running*, *waiting* or *paused*. `Alt` also toggles it. The gear
+opens the controller's live status and lets you pick another key.
 
 The other five sections are deliberately empty, waiting on whatever gets
 built next.
 
 ## Textures
 
-Smooth light can't be built from Roblox frames, so the black hole, flare,
-glow, smoke and *Not available* card are pre-rendered pictures embedded in
-`HAZEL_ART`. Like the rooftop still, each is written to `hazel/` once and
-loaded through `getcustomasset`. If you change one, bump `ART_VERSION` so the
-old copy on disk isn't reused.
+Smooth light can't be built from Roblox frames, so the black hole, logo,
+icons, glass, glow, smoke and *Not available* card are pre-rendered pictures
+embedded in `HAZEL_ART`. Like the rooftop still, each is written to `hazel/`
+once and loaded through `getcustomasset`. The black hole is twelve frames and
+the logo thirty-two, played as sprite sheets. If you change a picture, bump
+`ART_VERSION` so the old copy on disk isn't reused.
 
 Executors without `writefile`/`getcustomasset` still work: the core and the
 glows are drawn from frames instead.
@@ -138,8 +130,9 @@ glows are drawn from frames instead.
 - The five other games (Rift Runners and the rest) are placeholders marked
   *Not available*. Edit `catalogue` in the portal to rename, add or remove
   them; the line follows them automatically.
-- The console is the interface only. Auto dodge does not drive game logic yet:
-  put your code in its `addToggle` callback on the Combat page, where `value`
-  is true when it should be running.
+- Auto dodge runs the V6 controller, `attachDodge`. It starts on, and stops
+  when the console closes or the script is run again.
+- Icons are from [Tabler Icons](https://tabler.io/icons) (MIT, © Paweł Kuna),
+  apart from the sickle.
 - `weave.lua` is a separate script: the working weave and dodge prototype,
   with its own recorder and overlay.
