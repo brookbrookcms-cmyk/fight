@@ -2556,6 +2556,65 @@ on(Run.Heartbeat,function() if gui.Parent~=pg then destroy() end end)
 return switch
 end
 
+-- Track one pointer. Crossing the drag threshold permanently cancels its tap.
+local function bindFloating(handle, target, gui, input, on, extent, tap)
+    local types = Enum.UserInputType
+    local pointer, mouse, origin, start, downAt, moved
+    local nextTap = 0
+    local function place(x, y)
+        local size = gui.AbsoluteSize
+        if size.X <= 0 or size.Y <= 0 then return end
+        local w, h = extent()
+        local mx = math.min(size.X/2, w/2 + 10)
+        local my = math.min(size.Y/2, h/2 + 10)
+        target.Position = UDim2.fromScale(math.clamp(x,mx,size.X-mx)/size.X,
+            math.clamp(y,my,size.Y-my)/size.Y)
+    end
+    local function center()
+        local p, s = target.Position, gui.AbsoluteSize
+        return Vector2.new(p.X.Scale*s.X+p.X.Offset, p.Y.Scale*s.Y+p.Y.Offset)
+    end
+    local function cancel()
+        pointer = nil
+    end
+    local function refit()
+        cancel()
+        local c = center()
+        place(c.X,c.Y)
+    end
+    local function update(event)
+        local delta = Vector2.new(event.Position.X,event.Position.Y) - start
+        if not moved and delta.Magnitude >= (mouse and 6 or 12) then moved = true end
+        if moved then place(origin.X+delta.X,origin.Y+delta.Y) end
+    end
+    on(handle.InputBegan,function(event)
+        if pointer or not target.Visible then return end
+        if event.UserInputType~=types.Touch and event.UserInputType~=types.MouseButton1 then return end
+        pointer, mouse, moved = event, event.UserInputType==types.MouseButton1, false
+        start = Vector2.new(event.Position.X,event.Position.Y)
+        origin, downAt = center(), os.clock()
+    end)
+    on(input.InputChanged,function(event)
+        if not pointer then return end
+        if event==pointer or (mouse and event.UserInputType==types.MouseMovement) then update(event) end
+    end)
+    on(input.InputEnded,function(event)
+        if not pointer or (event~=pointer and not (mouse and event.UserInputType==types.MouseButton1)) then return end
+        if event.UserInputState==Enum.UserInputState.Cancel then cancel() return end
+        update(event)
+        cancel()
+        local now = os.clock()
+        if moved then nextTap=now+.3 return end
+        if tap and target.Visible and downAt>=nextTap and now-downAt<=.38 and (mouse or now-downAt>=.045) then
+            nextTap=now+.35
+            tap()
+        end
+    end)
+    on(input.WindowFocusReleased,cancel)
+    on(target:GetPropertyChangedSignal("Visible"),cancel)
+    return refit
+end
+
 local function startConsole(initialPage)
 
 local previous = playerGui:FindFirstChild("HazelConsole")
@@ -2569,11 +2628,11 @@ gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.DisplayOrder = 40
 gui.Parent = playerGui
 
-local CW, CH = 780, 520
+local CW, CH = 528, 296
 local HEAD = 128
 
 local motion = true
-local grain = true
+local grain = false
 
 local bonds = {}
 local function on(signal, fn)
@@ -2596,12 +2655,12 @@ local function move(object, duration, props, style, direction)
 end
 
 -- ---------------------------------------------------------------- shell
-local shell = pane(gui, 0, 0, CW, CH, T.pit)
+local shell = pane(gui, 0, 0, CW, CH, Color3.new(1,1,1), .04)
 shell.AnchorPoint = Vector2.new(0.5, 0.5)
 shell.Position = UDim2.fromScale(0.5, 0.5)
 shell.ClipsDescendants = true
 shell.ZIndex = 3
-round(shell, 8)
+round(shell, 23)
 make("UIGradient", shell, {
     Rotation = 90,
     Color = ColorSequence.new(Color3.fromRGB(18, 27, 60), T.void),
@@ -2617,7 +2676,7 @@ local bleedGlow = softGlow(bleed, CW - 90, -40, 560, T.accent, 0.08, 12, 3)
 -- fireflies drifting up through the window
 local rng = Random.new(60217)
 local specks = {}
-for i = 1, 22 do
+for i = 1, (grain and 22 or 0) do
     local size = (i % 6 == 0) and 3 or 2
     local s = dot(shell, 0, 0, size, (i % 3 == 0) and T.aqua or T.accent, 0.5, 4)
     specks[i] = {
@@ -2640,13 +2699,13 @@ local keyLabel = write(shell, "key active", CW - 186, 26, 90, 16, 9.5, T.good, "
 keyLabel.ZIndex = 12
 
 local function headChip(glyph, x, size)
-    local b = press(shell, CW + x, 20, 28, 28)
+    local b = press(shell, CW + x, 16, 36, 36)
     b.BackgroundColor3 = T.raised
     b.BackgroundTransparency = 0.5
     b.ZIndex = 12
-    round(b, 5)
+    round(b, 18)
     local r = ring(b, T.hair, 0.3)
-    local g = write(b, glyph, 0, 0, 28, 28, size or 12, T.dim, "monoMid", Enum.TextXAlignment.Center)
+    local g = write(b, glyph, 0, 0, 36, 36, size or 12, T.dim, "monoMid", Enum.TextXAlignment.Center)
     g.ZIndex = 13
     on(b.MouseEnter, function()
         move(b, 0.14, {BackgroundTransparency = 0.1})
@@ -2660,8 +2719,8 @@ local function headChip(glyph, x, size)
     end)
     return b, g
 end
-local tintChip = headChip("◐", -78)
-local hideChip = headChip("—", -44, 11)
+local tintChip = headChip("◐", -94)
+local hideChip = headChip("—", -50, 15)
 
 -- tabs: one pill bar, a lit pill slides under the chosen page
 local navOrder = {
@@ -2675,12 +2734,12 @@ local navOrder = {
 local barX, barY, barW, barH = 20, 64, CW - 40, 38
 local bar = pane(shell, barX, barY, barW, barH, T.void, 0.45)
 bar.ZIndex = 10
-round(bar, 5)
+round(bar, 19)
 ring(bar, T.hair, 0.2)
 local tabW = (barW - 8) / #navOrder
 local tick = pane(bar, 4, 4, tabW, barH - 8, T.raised, 0.2)
 tick.ZIndex = 11
-round(tick, 4)
+round(tick, 15)
 local tickRing = ring(tick, T.hair, 0.3)
 local tickGlow = pane(tick, 14, barH - 11, tabW - 28, 2, T.accent, 0)
 tickGlow.ZIndex = 12
@@ -2691,9 +2750,9 @@ for index, entry in ipairs(navOrder) do
     b.ZIndex = 14
     local tint = pane(b, 0, 0, tabW, barH - 8, T.bright, 1)
     tint.ZIndex = 12
-    round(tint, 4)
-    local num = dot(b, 16, (barH - 8) / 2, 5, T.accent, 1, 15)
-    local name = write(b, string.lower(entry.name), 0, 0, tabW, barH - 8, 11, T.dim, "monoMid", Enum.TextXAlignment.Center)
+    round(tint, 15)
+    local num = dot(b, 6, (barH - 8) / 2, 3, T.accent, 1, 15)
+    local name = write(b, string.lower(entry.name), 0, 0, tabW, barH - 8, 11, T.dim, "bold", Enum.TextXAlignment.Center)
     name.ZIndex = 15
     nav[entry.name] = {button = b, tint = tint, num = num, label = name, index = index, note = entry.note}
 end
@@ -2702,7 +2761,7 @@ local pageTitle = write(shell, "Combat", 24, HEAD - 18, 300, 16, 11, T.text, "mo
 pageTitle.ZIndex = 12
 local pageNote = write(shell, "", 24, HEAD - 18, CW - 48, 16, 9.5, T.faint, "mono", Enum.TextXAlignment.Right)
 pageNote.ZIndex = 12
-local hintLabel = write(shell, "rightshift hides  ·  drag the top to move  ·  v2.0", 0, CH - 24, CW, 14, 8.5, T.faint, "mono",
+local hintLabel = write(shell, "Drag the header to move   ·   Tap the orb to reopen", 0, CH - 24, CW, 14, 8.5, T.faint, "mono",
     Enum.TextXAlignment.Center)
 hintLabel.ZIndex = 12
 
@@ -2713,8 +2772,8 @@ local stage = pane(shell, 0, stageTop, CW, stageH, T.void, 1)
 stage.ZIndex = 10
 stage.ClipsDescendants = true
 
-local gutter = 14
-local colWidth = math.floor((CW - 40 - gutter) / 2)
+
+local colWidth = CW - 40
 
 local pages = {}
 local function newPage(name)
@@ -2722,9 +2781,9 @@ local function newPage(name)
     holder.ZIndex = 11
     holder.Visible = false
     local columns = {}
-    for i = 1, 2 do
+    do
         local sf = make("ScrollingFrame", holder, {
-            Position = UDim2.fromOffset(20 + (i - 1) * (colWidth + gutter), 6),
+            Position = UDim2.fromOffset(20, 6),
             Size = UDim2.new(0, colWidth + 6, 1, -6),
             BackgroundTransparency = 1, BorderSizePixel = 0,
             CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
@@ -2733,7 +2792,7 @@ local function newPage(name)
         })
         make("UIListLayout", sf, {SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 12)})
         make("UIPadding", sf, {PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 16)})
-        columns[i] = sf
+        columns[1] = sf
     end
     local page = {holder = holder, columns = columns, groups = {}, tally = {0, 0}}
     pages[name] = page
@@ -2749,7 +2808,7 @@ local function newGroup(page, column, title)
     card.LayoutOrder = page.tally[column]
     card.ZIndex = 12
     card.ClipsDescendants = true
-    round(card, 5)
+    round(card, 16)
     card.BackgroundTransparency = 0.1
     local cardRing = ring(card, T.hair, 0.15)
 
@@ -2958,26 +3017,26 @@ end
 
 -- the feature itself: one switch, on or off, no pop-ups over the game
 local function addToggle(group, note, default, callback)
-    local line = newLine(group, 98)
+    local line = newLine(group, 62)
     local blurb = make("TextLabel", line, {
-        Position = UDim2.fromOffset(14, 6), Size = UDim2.fromOffset(colWidth - 28, 28),
+        Position = UDim2.fromOffset(14, 15), Size = UDim2.fromOffset(208, 40),
         BackgroundTransparency = 1, Text = note, TextSize = 11, TextColor3 = T.dim,
         TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 15,
     })
     applyFont(blurb, "mono")
 
-    local segW, segH, segY = 160, 36, 44
-    local seg = pane(line, 14, segY, segW, segH, T.void, 0.3)
+    local segW, segH, segY = 144, 44, 8
+    local seg = pane(line, 232, segY, segW, segH, T.void, 0.3)
     seg.ZIndex = 15
-    round(seg, 7)
+    round(seg, 22)
     ring(seg, T.hair, 0.25)
-    local knobGlow = pane(line, 10, segY - 4, segW / 2 + 2, segH + 8, T.accent, 1)
+    local knobGlow = pane(line, 228, segY - 4, segW / 2 + 2, segH + 8, T.accent, 1)
     knobGlow.ZIndex = 14
-    round(knobGlow, 11)
+    round(knobGlow, 25)
     local knob = pane(seg, 3, 3, segW / 2 - 3, segH - 6, T.accent)
     knob.ZIndex = 16
-    round(knob, 5)
+    round(knob, 20)
     local onBtn = press(seg, 0, 0, segW / 2, segH)
     onBtn.ZIndex = 18
     local offBtn = press(seg, segW / 2, 0, segW / 2, segH)
@@ -2996,7 +3055,7 @@ local function addToggle(group, note, default, callback)
         local d = instant and 0 or 0.24
         move(knob, d, {Position = UDim2.fromOffset(state and 3 or segW / 2, 3),
             BackgroundColor3 = state and T.accent or T.raised}, Enum.EasingStyle.Back)
-        move(knobGlow, d, {Position = UDim2.fromOffset(state and 10 or 7 + segW / 2, segY - 4),
+        move(knobGlow, d, {Position = UDim2.fromOffset(state and 228 or 225 + segW / 2, segY - 4),
             BackgroundTransparency = state and 0.86 or 1})
         move(onText, d, {TextColor3 = state and T.ink or T.faint})
         move(offText, d, {TextColor3 = state and T.faint or T.text})
@@ -3019,7 +3078,7 @@ local function addToggle(group, note, default, callback)
         local lit = pane(half, 0, 0, segW / 2, segH, T.bright, 1)
         lit.Size = UDim2.fromScale(1, 1)
         lit.ZIndex = 17
-        round(lit, 5)
+        round(lit, 20)
         on(half.MouseEnter, function() move(lit, 0.12, {BackgroundTransparency = 0.94}) end)
         on(half.MouseLeave, function() move(lit, 0.16, {BackgroundTransparency = 1}) end)
     end
@@ -3169,9 +3228,9 @@ local combat = newPage("Combat")
 do
     local a = newGroup(combat, 1, "auto dodge")
     local setDodge = attachDodge(gui,playerGui)
-    local control = addToggle(a, "Reads incoming swings and takes you out of the way.", true, setDodge)
+    local control = addToggle(a, "Weave automatically when an opponent swings.", true, setDodge)
     setDodge(control.get())
-    addNote(a, "the only control — nothing is drawn over your screen.")
+
 end
 
 -- the rest of the sections are empty on purpose
@@ -3264,18 +3323,30 @@ on(tintChip.Activated, function()
 end)
 
 -- ---------------------------------------------------------------- window
-local launcher = press(gui, 0, 0, 44, 44)
-launcher.Position = UDim2.new(0, 22, 0.5, -22)
-launcher.BackgroundColor3 = T.void
+local launcher = press(gui, 0, 0, 50, 50)
+launcher.Name = "HazelLauncher"
+launcher.AnchorPoint = Vector2.new(.5,.5)
+launcher.Position = UDim2.new(0, 48, .45, 0)
 launcher.ZIndex = 5
 launcher.Visible = false
-launcher.BackgroundColor3 = T.pit
-round(launcher, 8)
-ring(launcher, T.accent, 0.35)
-local launcherDot = leafMark(launcher, 22, 22, 18, 6)
+launcher.BackgroundColor3 = Color3.new(1,1,1)
+launcher.BackgroundTransparency = .06
+round(launcher, 25)
+make("UIGradient",launcher,{Rotation=120,Color=ColorSequence.new(T.raised,T.void)})
+local rim = ring(launcher,T.accent,.28,1.4)
+local halo = dot(launcher,25,25,38,T.accent,.89,6)
+local _, mark = leafMark(launcher,25,25,28,7)
+local light = dot(launcher,42,42,10,T.good,0,9)
+ring(light,T.pit,0,2)
+local function syncLight()
+    light.BackgroundColor3 = gui:GetAttribute("AutoDodgeStatus")=="Paused" and T.faint or T.good
+end
+on(gui:GetAttributeChangedSignal("AutoDodgeStatus"),syncLight)
+syncLight()
+on(tintChip.Activated,function()
+    rim.Color,halo.BackgroundColor3,mark.BackgroundColor3=T.accent,T.accent,T.accent
+end)
 local launcherScale = make("UIScale", launcher, {Scale = 1})
-on(launcher.MouseEnter, function() move(launcherScale, 0.14, {Scale = 1.1}) end)
-on(launcher.MouseLeave, function() move(launcherScale, 0.18, {Scale = 1}) end)
 
 local shown = true
 local fit = 1
@@ -3295,57 +3366,38 @@ local function setShown(value)
             if not shown and shell.Parent then
                 shell.Visible = false
                 launcher.Visible = true
-                launcherScale.Scale = 0.6
-                glide(launcherScale, 0.28, {Scale = 1}, Enum.EasingStyle.Back)
+                launcherScale.Scale = 0.88
+                move(launcherScale, 0.18, {Scale = 1}, Enum.EasingStyle.Back)
             end
         end)
     end
 end
 on(hideChip.Activated, function() setShown(false) end)
-on(launcher.Activated, function() setShown(true) end)
+local fitLauncher = bindFloating(launcher,launcher,gui,UserInputService,on,
+    function() return 50,50 end,function() setShown(true) end)
 on(UserInputService.InputBegan, function(input, processed)
     if processed then return end
     if input.KeyCode == Enum.KeyCode.RightShift then setShown(not shown) end
 end)
 
--- drag by the rail head
-local dragging, dragFrom, dragOrigin = false, nil, nil
 local grip = press(shell, 0, 0, CW - 210, 58)
 grip.ZIndex = 11
-on(grip.InputBegan, function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = true
-        dragFrom = input.Position
-        dragOrigin = shell.Position
-    end
-end)
-on(UserInputService.InputChanged, function(input)
-    if not dragging then return end
-    if input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch then
-        local delta = input.Position - dragFrom
-        shell.Position = UDim2.new(
-            dragOrigin.X.Scale, dragOrigin.X.Offset + delta.X,
-            dragOrigin.Y.Scale, dragOrigin.Y.Offset + delta.Y)
-    end
-end)
-on(UserInputService.InputEnded, function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = false
-    end
-end)
+local fitShell = bindFloating(grip,shell,gui,UserInputService,on,
+    function() return CW*fit,CH*fit end)
 
 -- ---------------------------------------------------------------- fit
 local cameraBond
 local function resize()
     local camera = workspace.CurrentCamera
     if not camera then return end
-    local v = camera.ViewportSize
+    local v = gui.AbsoluteSize
+    if v.X<=0 or v.Y<=0 then return end
     fit = math.max(0.3, math.min(1, (v.X - 28) / CW, (v.Y - 28) / CH))
-    shellScale.Scale = shown and fit or fit * 0.96
+    move(shellScale,0,{Scale=shown and fit or fit*.96})
+    fitLauncher()
+    fitShell()
 end
+on(gui:GetPropertyChangedSignal("AbsoluteSize"),resize)
 local function watchCamera()
     if cameraBond then cameraBond:Disconnect() end
     local camera = workspace.CurrentCamera
@@ -3387,7 +3439,7 @@ on(gui.Destroying, function()
 end)
 
 shellScale.Scale = fit * 0.94
-glide(shellScale, 0.42, {Scale = fit})
+move(shellScale, 0.42, {Scale = fit})
 
 return gui
 
